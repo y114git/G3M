@@ -73,18 +73,7 @@ def download_file_with_progress(
     on_response=None,
     downloaded_ref=None,
 ) -> bool:
-    from config.config import NETWORK_TIMEOUT_HEAD
-
     session = session or get_session()
-    total_size = 0
-    try:
-        total_size = int(
-            session.head(
-                url, allow_redirects=True, timeout=NETWORK_TIMEOUT_HEAD
-            ).headers.get("content-length", 0)
-        )
-    except Exception as e:
-        logger.debug(f"download_file_with_progress: Could not get content-length: {e}")
     downloaded_ref = downloaded_ref or [0]
     try:
         download_file(
@@ -92,7 +81,6 @@ def download_file_with_progress(
             url,
             target_path,
             progress_callback=progress_callback,
-            total_size=total_size,
             downloaded_ref=downloaded_ref,
             cancel_check=cancel_check,
             on_response=on_response,

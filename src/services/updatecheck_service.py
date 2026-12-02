@@ -14,7 +14,7 @@ from subprocess import DEVNULL, Popen, run
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
-from config.config import APP_VERSION, ARCH, UI_COLORS
+from config.config import APP_VERSION, ARCH, DOWNLOAD_CHUNK_SIZE, UI_COLORS
 from models.app_state import AppState
 from models.exceptions import AppError
 from services.background_operations import background_operations
@@ -197,14 +197,17 @@ class UpdateChecker(QObject):
         response.raise_for_status()
         total_size = int(response.headers.get("content-length", 0))
         downloaded_size = 0
+        shown = -1
         with open(archive_path, "wb") as file_obj:
-            for chunk in response.iter_content(chunk_size=8192):
+            for chunk in response.iter_content(chunk_size=DOWNLOAD_CHUNK_SIZE):
                 if not chunk:
                     continue
                 file_obj.write(chunk)
                 downloaded_size += len(chunk)
-                if total_size > 0:
-                    self.progress_updated.emit(int(downloaded_size / total_size * 100))
+                # one signal per percent: a signal per chunk keeps the UI thread busy, and it then slows the download
+                if total_size > 0 and (percent := int(downloaded_size / total_size * 100)) != shown:
+                    shown = percent
+                    self.progress_updated.emit(percent)
         logger.info(
             "[UPDATE] Successfully downloaded update archive (%s bytes)",
             downloaded_size,

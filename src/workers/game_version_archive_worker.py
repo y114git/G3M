@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import pyqtSignal
 
-from config.config import GAME_VERSION_MANIFEST_FILENAME
+from config.config import DOWNLOAD_CHUNK_SIZE, GAME_VERSION_MANIFEST_FILENAME
 from services.localization_service import tr
 from services.mod_operation_executor import (
     ModOperationExecutionError,
@@ -502,7 +502,7 @@ class UrlDownloadWorker(ManagedQThread):
             with session.get(self._url, stream=True, timeout=60) as response:
                 response.raise_for_status()
                 with open(self._dest, "wb") as f:
-                    for chunk in response.iter_content(chunk_size=8192):
+                    for chunk in response.iter_content(chunk_size=DOWNLOAD_CHUNK_SIZE):
                         if self.isInterruptionRequested():
                             raise InterruptedError("Cancelled")
                         if chunk:

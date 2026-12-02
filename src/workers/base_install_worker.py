@@ -1,5 +1,6 @@
 """Base worker class for mod installation."""
 
+import contextlib
 import logging
 import os
 import shutil
@@ -7,7 +8,7 @@ from collections.abc import Callable
 
 from PyQt6.QtCore import pyqtSignal
 
-from config.config import NETWORK_TIMEOUT_HEAD, UI_COLORS
+from config.config import UI_COLORS
 from services.localization_service import tr
 from ui.utils.thread_lifetime import ManagedQThread
 from ui.utils.ui_utils import format_size_mb
@@ -62,19 +63,10 @@ class BaseInstallWorker(ManagedQThread):
                 self.status, tr("status.operation_cancelled"), UI_COLORS["status_error"]
             )
 
-    def _get_content_length(self, session, url: str) -> int:
-        try:
-            head_response = session.head(
-                url, allow_redirects=True, timeout=NETWORK_TIMEOUT_HEAD
-            )
-            return int(head_response.headers.get("content-length", 0))
-        except Exception:
-            return 0
-
     def _make_download_progress_callback(
         self,
         status_text: str,
-        total_size: int,
+        total_ref: list[int],
         downloaded_ref: list[int],
         status_color: str | None = None,
     ) -> Callable[[int], None]:
@@ -84,15 +76,26 @@ class BaseInstallWorker(ManagedQThread):
         def progress_callback(progress: int):
             if not self._cancelled:
                 self._safe_emit(self.progress, progress)
-                if total_size > 0:
+                if total_ref[0] > 0:
                     downloaded_mb = format_size_mb(downloaded_ref[0])
-                    total_mb = format_size_mb(total_size)
+                    total_mb = format_size_mb(total_ref[0])
                     self._safe_emit(
                         self.status,
                         f"{status_text} ({downloaded_mb} / {total_mb})", status_color
                     )
 
         return progress_callback
+
+    def _make_download_response_callback(self, total_ref: list[int]):
+        """Keeps the response for cancel and takes the size from the first full response."""
+
+        def on_response(r):
+            self._active_response = r
+            if not total_ref[0] and getattr(r, "status_code", 200) == 200:
+                with contextlib.suppress(TypeError, ValueError):
+                    total_ref[0] = int(r.headers.get("content-length", 0))
+
+        return on_response
 
     def _download_archive_base(
         self, url: str, target_path: str, status_msg: str
@@ -106,30 +109,16 @@ class BaseInstallWorker(ManagedQThread):
             session = get_session()
             self._session = session
             downloaded_ref = [0]
-            total_size = self._get_content_length(session, url)
-
-            def progress_callback(progress):
-                if not self._cancelled:
-                    self._safe_emit(self.progress, progress)
-                    if total_size > 0:
-                        downloaded_mb = format_size_mb(downloaded_ref[0])
-                        total_mb = format_size_mb(total_size)
-                        self._safe_emit(
-                            self.status,
-                            f"{status_msg} ({downloaded_mb} / {total_mb})",
-                            UI_COLORS["status_warning"],
-                        )
-
-            def on_response(r):
-                self._active_response = r
-
+            total_ref = [0]
             success = download_file_with_progress(
                 url,
                 target_path,
-                progress_callback=progress_callback,
+                progress_callback=self._make_download_progress_callback(
+                    status_msg, total_ref, downloaded_ref
+                ),
                 session=session,
                 cancel_check=lambda: self._cancelled,
-                on_response=on_response,
+                on_response=self._make_download_response_callback(total_ref),
                 downloaded_ref=downloaded_ref,
             )
             if not success:

@@ -237,23 +237,17 @@ class UrlInstallThread(BaseInstallWorker):
         session = get_session()
         self._session = session
         downloaded_ref = [0]
-        total_size = self._get_content_length(session, url)
-        progress_callback = self._make_download_progress_callback(
-            tr("status.downloading_mod"), total_size, downloaded_ref
-        )
-
-        def on_response(r):
-            self._active_response = r
-
+        total_ref = [0]
         download_file(
             session,
             url,
             archive_path,
-            progress_callback=progress_callback,
-            total_size=total_size,
+            progress_callback=self._make_download_progress_callback(
+                tr("status.downloading_mod"), total_ref, downloaded_ref
+            ),
             downloaded_ref=downloaded_ref,
             cancel_check=lambda: self._cancelled,
-            on_response=on_response,
+            on_response=self._make_download_response_callback(total_ref),
         )
         self._safe_emit(self.progress, 100)
         return archive_path

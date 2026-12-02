@@ -16,7 +16,6 @@ from urllib3.util.retry import Retry
 from config.config import (
     DOWNLOAD_CHUNK_SIZE,
     MAX_DOWNLOAD_RETRIES,
-    NETWORK_TIMEOUT_HEAD,
     NETWORK_TIMEOUT_LONG,
     NETWORK_TIMEOUT_MEDIUM,
     NETWORK_TIMEOUT_SHORT,
@@ -135,18 +134,8 @@ def download_file(
     session = session or get_session()
     if downloaded_ref is None:
         downloaded_ref = [0]
-    try:
-        expected_size = int(
-            _download_request(
-                session,
-                "head",
-                url,
-                allowed_hosts=allowed_hosts,
-                timeout=NETWORK_TIMEOUT_HEAD,
-            ).headers.get("content-length", 0)
-        )
-    except (requests.RequestException, ValueError):
-        expected_size = 0
+    # The size comes from the first full GET: a separate HEAD walks the whole redirect chain again before any byte arrives.
+    expected_size = 0
     for attempt in range(1, max_retries + 1):
         try:
             current_size = os.path.getsize(tmp_path) if os.path.exists(tmp_path) else 0
@@ -182,6 +171,8 @@ def download_file(
             except (ValueError, TypeError):
                 this_request_expected = 0
             effective_total = total_size or expected_size
+            if mode == "wb" and not expected_size:
+                expected_size = this_request_expected
             if not effective_total and this_request_expected:
                 effective_total = (
                     current_size + this_request_expected

@@ -135,6 +135,7 @@ class _ModVersionWorker(ManagedQThread):
                 delete=False, suffix=suffix, prefix="mv_dl_"
             ) as tmp:
                 received = 0
+                shown = -1
                 for chunk in resp.iter_content(chunk_size=65536):
                     if self._cancelled:
                         tmp_path = tmp.name
@@ -142,8 +143,9 @@ class _ModVersionWorker(ManagedQThread):
                         return
                     tmp.write(chunk)
                     received += len(chunk)
-                    if total > 0:
-                        self.progress.emit(10 + int(70 * received / total))
+                    if total > 0 and (step := 10 + int(70 * received / total)) != shown:
+                        shown = step
+                        self.progress.emit(step)
                 tmp_path = tmp.name
             self.progress.emit(80)
             if self._cancelled:
