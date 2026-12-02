@@ -20,6 +20,7 @@ from ui.common.styling import (
     get_theme_color,
     get_widget_dimensions,
 )
+from ui.utils.thread_lifetime import release_on_owner_thread
 from ui.utils.ui_utils import UIAnimator
 from utils.date_format import format_stored_date
 from utils.mod.utils import get_mod_id, is_gamebanana_id
@@ -102,6 +103,7 @@ class CompatibilityCheckJob(QRunnable):
             )
         finally:
             self._emit(self.signals.finished, self.mod_data)
+            release_on_owner_thread(self.signals)
 
 
 class ModCardWidget(BaseModWidget):

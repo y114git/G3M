@@ -1,7 +1,9 @@
 """Native-safe lifetime handling for QThread wrappers."""
 
+import contextlib
 import logging
 
+from PyQt6 import sip
 from PyQt6.QtCore import QThread
 
 from services.background_operations import background_operations
@@ -26,6 +28,21 @@ class ManagedQThread(QThread):
         except Exception:
             background_operations.release_thread(self)
             raise
+
+
+def release_on_owner_thread(obj) -> None:
+    """Hand a QObject to Qt for deletion on the thread it lives in.
+
+    A pool worker that drops the last Python reference to a signals object made on the
+    UI thread deletes it on the worker thread, while the UI thread may still be
+    delivering its queued signals: a native access violation. deleteLater runs after
+    the signals already posted.
+    """
+    if obj is None:
+        return
+    with contextlib.suppress(RuntimeError, TypeError):
+        sip.transferto(obj, None)
+        obj.deleteLater()
 
 
 def retire_qthread(thread) -> None:

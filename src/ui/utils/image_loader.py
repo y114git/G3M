@@ -11,6 +11,7 @@ from PyQt6.QtCore import QRunnable, QThreadPool
 from PyQt6.QtGui import QImage
 
 from config.config import NETWORK_SEMAPHORE_LIMIT
+from ui.utils.thread_lifetime import release_on_owner_thread
 from utils.cache_utils import add_to_cache, get_from_cache
 from utils.network_utils import get_session
 from workers import WorkerSignals
@@ -180,3 +181,5 @@ class ImageLoaderRunnable(QRunnable):
                     event = None
             if is_fetcher and event is not None:
                 event.set()
+            signals, self.signals = self.signals, None
+            release_on_owner_thread(signals)
