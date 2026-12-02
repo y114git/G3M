@@ -379,6 +379,62 @@ def test_collection_launch_hook_round_trip(tmp_path, qapp, qtbot, cancel_launch)
         worker.wait()
 
 
+def test_progress_made_on_a_collection_save_stays_in_the_collection(tmp_path):
+    manager = _manager(_module(), tmp_path)
+    saves = tmp_path / "saves"
+    collection = saves / "Collection_0"
+    _write_save(saves, chapter=2)
+    _write_save(collection, chapter=2)
+    (saves / "filech2_0").write_text("main", encoding="utf-8")
+    (collection / "filech2_0").write_text("music shop", encoding="utf-8")
+    main_ini = '[G_2_0]\r\nRoom="main"\r\n[F_ITEMS]\r\nx="1"\r\n'
+    (saves / "dr.ini").write_bytes(main_ini.encode())
+    (collection / "dr.ini").write_bytes(b'[G_2_0]\r\nRoom="music shop"\r\n')
+    manager.save_path = str(saves)
+
+    backup = manager.apply_collection_saves_for_launch(0)
+    assert b'Room="music shop"' in (saves / "dr.ini").read_bytes()
+    # the game saves further on, at Castle Town, and a new save in an empty slot
+    (saves / "filech2_0").write_text("castle town", encoding="utf-8")
+    (saves / "filech2_1").write_text("new", encoding="utf-8")
+    played = (saves / "dr.ini").read_bytes().replace(b'"music shop"', b'"castle town"')
+    (saves / "dr.ini").write_bytes(played + b'[G_2_1]\r\nRoom="new"\r\n')
+    manager.restore_original_saves_after_launch(backup)
+
+    assert (collection / "filech2_0").read_text(encoding="utf-8") == "castle town"
+    assert (collection / "filech2_1").read_text(encoding="utf-8") == "new"
+    assert (saves / "filech2_0").read_text(encoding="utf-8") == "main"
+    assert not (saves / "filech2_1").exists()
+    collection_ini = (collection / "dr.ini").read_bytes()
+    assert b'Room="castle town"' in collection_ini and b'Room="new"' in collection_ini
+    assert (saves / "dr.ini").read_bytes() == main_ini.encode()
+
+
+def test_a_launch_interrupted_by_a_closed_g3m_is_finished_before_the_next(tmp_path, monkeypatch):
+    module = _module()
+    saves = tmp_path / "saves"
+    _write_save(saves, chapter=2)
+    _write_save(saves / "Collection_0", chapter=2)
+    (saves / "filech2_0").write_text("main", encoding="utf-8")
+    first = _manager(module, tmp_path)
+    first.save_path = str(saves)
+    first.apply_collection_saves_for_launch(0)
+    (saves / "filech2_0").write_text("played", encoding="utf-8")
+
+    second = _manager(module, tmp_path)  # G3M started again; the backup in memory is gone
+    second.save_path = str(saves)
+    running = [True]
+    monkeypatch.setattr("services.game_detection_service.is_game_running", lambda: running[0])
+    second.recover_interrupted_launch()  # the game of that launch still plays: nothing moves yet
+    assert (saves / "filech2_0").read_text(encoding="utf-8") == "played"
+    running[0] = False
+    second.recover_interrupted_launch()
+
+    assert (saves / "Collection_0" / "filech2_0").read_text(encoding="utf-8") == "played"
+    assert (saves / "filech2_0").read_text(encoding="utf-8") == "main"
+    assert not (saves / second.LAUNCH_SESSION_FILE).exists()
+
+
 def test_other_game_does_not_prompt_for_deltarune_saves():
     plugin = _plugin_module().DRSaveManagerPlugin()
     plugin._save_manager_instance = Mock()
@@ -560,3 +616,15 @@ def test_save_editor_cell_editor_fits_its_row(tmp_path, qapp, qtbot):
     editor = viewport.findChildren(QLineEdit)[0]
     # the dialog-wide field padding and height must neither squash the in-cell editor nor spill it over other rows
     assert editor.sizeHint().height() <= editor.height() <= dialog.table.rowHeight(0)
+
+
+def test_a_summary_written_twice_by_the_game_is_replaced_once(tmp_path):
+    spec = importlib.util.spec_from_file_location("dr_save_utils_test", PLUGIN_DIR / "save_utils.py")
+    save_utils = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(save_utils)
+    ini = tmp_path / "dr.ini"
+    ini.write_bytes(b'[G_2_0]\r\nRoom="old"\r\n[URA]\r\n2_0="1"\r\n[G_2_0]\r\nRoom="older"\r\n')
+
+    save_utils.write_summaries(str(ini), {"G_2_0": ['[G_2_0]\r\n', 'Room="new"\r\n'], "G_2_1": None})
+
+    assert ini.read_bytes() == b'[G_2_0]\r\nRoom="new"\r\n[URA]\r\n2_0="1"\r\n'

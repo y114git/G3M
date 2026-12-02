@@ -397,6 +397,7 @@ class DRSaveManagerPlugin:
         if getattr(getattr(context.app_state, 'game_mode', None), 'game_id', '') != 'deltarune':
             return True
         manager = self._save_manager_instance()
+        manager.recover_interrupted_launch()
         collection_idx = manager.prompt_for_save_collection_on_launch(
             getattr(context, 'task_runtime', None)
         )
@@ -413,6 +414,7 @@ class DRSaveManagerPlugin:
         if not shortcut_context.matches_game(allowed={"deltarune"}):
             return True
         manager = self._save_manager_instance()
+        manager.recover_interrupted_launch()
         payload = shortcut_context.get_plugin_state("deltarune_save_manager")
         try:
             collection_idx = int(payload.get("collection_idx", -1) if payload else -1)

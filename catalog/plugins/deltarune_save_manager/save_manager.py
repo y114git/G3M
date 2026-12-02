@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -398,9 +399,11 @@ class SaveManager(QObject):
         if not self.feedback_manager.ask_question('dialogs.copy_confirmation', 'dialogs.copy_confirmation', prompt, False):
             return
         try:
+            sections = []
             for ch in chapters_to_copy:
                 for slot_idx in slot_indices:
                     finish_idx = save_slot_finish_map.get(slot_idx, -1)
+                    sections += [save_utils.summary_section(ch, slot_idx), save_utils.summary_section(ch, finish_idx)]
                     names = [f'filech{ch}_{slot_idx}', f'filech{ch}_{finish_idx}']
                     for name in names:
                         src = os.path.join(src_dir, name)
@@ -409,6 +412,9 @@ class SaveManager(QObject):
                             shutil.copy2(src, dst)
                         elif os.path.exists(dst):
                             os.remove(dst)
+            # the file select summaries travel with the saves
+            copied = save_utils.read_summaries(os.path.join(src_dir, save_utils.SUMMARY_FILE), sections)
+            save_utils.write_summaries(os.path.join(dst_dir, save_utils.SUMMARY_FILE), {name: copied.get(name) for name in sections})
             self.slots_updated.emit()
             self.status_changed.emit(tr('status.copying_completed'), UI_COLORS['status_success'])
         except Exception as e:
@@ -430,11 +436,16 @@ class SaveManager(QObject):
             return False
         try:
             os.remove(fp)
-            self.slots_updated.emit()
-            return True
         except Exception as e:
             self.feedback_manager.show_message('error', 'errors.error', str(e))
             return False
+        save_utils = _load_save_utils()
+        try:
+            save_utils.write_summaries(os.path.join(base, save_utils.SUMMARY_FILE), {save_utils.summary_section(chapter, slot): None})
+        except OSError as e:
+            logger.warning(f'SaveManager: summary of the deleted save not removed: {e}')
+        self.slots_updated.emit()
+        return True
 
     def action_import_export(self, chapter: int, slot: int, is_import: bool) -> bool:
         save_utils = _load_save_utils()
@@ -660,6 +671,8 @@ class SaveManager(QObject):
             return {}
         backup_info = {}
         empty_slots = {}
+        # Every slot the launch takes from the collection, so the progress made in the game goes back to it afterwards.
+        collection_files = {}
         main_save_path = self.save_path
         process_logger = getattr(self, 'processLogger', logging.getLogger(__name__))
 
@@ -718,6 +731,7 @@ class SaveManager(QObject):
             for slot in range(3):
                 main_file = os.path.join(main_save_path, f'filech{chapter}_{slot}')
                 col_file = os.path.join(collection_path, f'filech{chapter}_{slot}')
+                collection_files[main_file] = (col_file, chapter, slot)
                 try:
                     _backup_file(main_file)
                     if self._has_save_data(col_file):
@@ -740,6 +754,7 @@ class SaveManager(QObject):
                 if fin_idx != -1:
                     main_fin = os.path.join(main_save_path, f'filech{chapter}_{fin_idx}')
                     col_fin = os.path.join(collection_path, f'filech{chapter}_{fin_idx}')
+                    collection_files[main_fin] = (col_fin, chapter, fin_idx)
                     try:
                         _backup_file(main_fin)
                         if self._has_save_data(col_fin):
@@ -758,20 +773,95 @@ class SaveManager(QObject):
                         )
                         _rollback()
                         return {}
+        # The file select shows each save's name, time and room from dr.ini, so the collection's summaries go in with its saves.
+        main_ini = os.path.join(main_save_path, save_utils.SUMMARY_FILE)
+        col_ini = os.path.join(collection_path, save_utils.SUMMARY_FILE)
+        sections = {save_utils.summary_section(ch, sl): col for col, ch, sl in collection_files.values()}
+        try:
+            original = save_utils.read_summaries(main_ini, sections)
+            from_collection = save_utils.read_summaries(col_ini, sections)
+            # a slot without a collection summary drops the main one, so the file select never shows the other save's room
+            save_utils.write_summaries(main_ini, {name: from_collection.get(name) for name in sections})
+            backup_info['__summaries__'] = (main_ini, col_ini, {name: original.get(name) for name in sections})
+        except OSError as exc:
+            process_logger.warning('SaveManager.apply_collection_saves_for_launch: file select summaries not applied: %s', exc)
         backup_info['__empty_slots__'] = empty_slots
+        backup_info['__collection_files__'] = collection_files
+        backup_info['__session__'] = self._launch_session_path()
+        self._write_launch_session(backup_info)
         return backup_info
+
+    # The launch backup also lives on disk, so a G3M that closes while the game runs does not lose that session's progress.
+    LAUNCH_SESSION_FILE = '.g3m_collection_launch.json'
+
+    def _launch_session_path(self) -> str:
+        return os.path.join(self.save_path, self.LAUNCH_SESSION_FILE) if self.save_path else ''
+
+    def _write_launch_session(self, backup_info: dict) -> None:
+        path = self._launch_session_path()
+        if not path:
+            return
+        try:
+            tmp_path = path + '.tmp'
+            with open(tmp_path, 'w', encoding='utf-8') as f:
+                json.dump(backup_info, f)
+            os.replace(tmp_path, path)
+        except (OSError, TypeError, ValueError) as exc:
+            logger.warning(f'SaveManager: launch backup not written to disk: {exc}')
+
+    def recover_interrupted_launch(self) -> None:
+        """Finishes the save swap of a launch whose restore never ran."""
+        if not self.save_path:
+            self.find_and_validate_save_path()
+        path = self._launch_session_path()
+        if not path or not os.path.exists(path):
+            return
+        from services.game_detection_service import is_game_running
+
+        if is_game_running():  # that launch is still playing: its own restore runs when the game closes
+            return
+        try:
+            with open(path, encoding='utf-8') as f:
+                backup_info = json.load(f)
+        except (OSError, ValueError) as exc:
+            logger.warning(f'SaveManager: unreadable launch backup {path}: {exc}')
+            return
+        logger.info('SaveManager: finishing the save swap of an interrupted launch')
+        self.restore_original_saves_after_launch(backup_info)
 
     def restore_original_saves_after_launch(self, backup_info: dict):
         if not backup_info:
             return
+        # Gone before the swap starts: a second run after a half-done restore would copy the restored main saves into the collection.
+        session_path = backup_info.pop('__session__', None) or self._launch_session_path()
+        if session_path and os.path.exists(session_path):
+            os.remove(session_path)
+        save_utils = _load_save_utils()
         empty_slots = backup_info.pop('__empty_slots__', {})
-        for main_file, col_file in empty_slots.items():
-            if os.path.exists(main_file):
-                try:
-                    shutil.copy2(main_file, col_file)
+        collection_files = backup_info.pop('__collection_files__', None)
+        summaries = backup_info.pop('__summaries__', None)
+        if collection_files is None:  # backup info made before every slot was tracked
+            collection_files = {main: (col, 0, 0) for main, col in empty_slots.items()}
+        for main_file, (col_file, _chapter, _slot) in collection_files.items():
+            try:
+                if os.path.exists(main_file):
+                    tmp_path = col_file + '.g3m_tmp'
+                    shutil.copy2(main_file, tmp_path)
+                    os.replace(tmp_path, col_file)
+                elif os.path.exists(col_file):
+                    os.remove(col_file)  # erased in the game
+                if main_file not in backup_info and os.path.exists(main_file):
                     os.remove(main_file)
-                except Exception as e:
-                    logger.warning(f'SaveManager: failed to capture new save {main_file} to collection: {e}')
+            except OSError as e:
+                logger.warning(f'SaveManager: failed to keep {main_file} in the collection: {e}')
+        if summaries:
+            main_ini, col_ini, original = summaries
+            try:
+                current = save_utils.read_summaries(main_ini, original)
+                save_utils.write_summaries(col_ini, {name: current.get(name) for name in original})
+                save_utils.write_summaries(main_ini, original)
+            except OSError as e:
+                logger.warning(f'SaveManager: failed to swap the file select summaries back: {e}')
         for original_file, backup_file in backup_info.items():
             if os.path.exists(backup_file):
                 if os.path.exists(original_file):
