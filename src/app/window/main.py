@@ -993,7 +993,10 @@ class AppWindow(QWidget):
                 tooltip_timer.stop()
             self._hide_custom_tooltip()
 
-        return super().eventFilter(obj, ev)
+        try:
+            return super().eventFilter(obj, ev)
+        except RuntimeError:  # the app-wide filter can see an object whose wrapper Qt already deleted
+            return False
 
     def _refresh_after_window_layout_change(self):
         if not self.isVisible() or self.isMinimized():

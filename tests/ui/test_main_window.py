@@ -993,6 +993,14 @@ class TestAppWindow:
 
                 assert vars(window)["_support_packager_dialog"] is not None
                 assert vars(window)["_support_packager_dialog"].isVisible() is True
+
+                # an event for an object Qt already deleted passes the app-wide filter without an error
+                from PyQt6 import sip
+                from PyQt6.QtCore import QTimer
+
+                gone = QTimer()
+                sip.delete(gone)
+                assert window.eventFilter(gone, QEvent(QEvent.Type.Timer)) is False
             finally:
                 if vars(window)["_support_packager_dialog"]:
                     vars(window)["_support_packager_dialog"].close()
