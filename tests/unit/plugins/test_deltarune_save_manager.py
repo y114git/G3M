@@ -488,7 +488,7 @@ def test_patching_only_restores_selected_save_collection(monkeypatch):
     assert plugin._backup_info == {}
 
 
-def test_current_tenna_data_includes_all_five_chapters_and_associations():
+def test_current_save_data_includes_all_five_chapters_and_associations():
     module = _editor_module()
     data = module.load_simple_mode_data()
 
