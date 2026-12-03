@@ -1,6 +1,7 @@
 """Unit tests for close-time cleanup and shortcut journal recovery."""
 
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
 from PyQt6.QtCore import QObject, pyqtSignal
@@ -92,11 +93,11 @@ def test_blocking_cleanup_waits_for_the_in_flight_journal_thread(qapp, tmp_path)
     launcher = _launcher(tmp_path)
     events = []
     journal = SimpleNamespace(state="applied")
-    launcher._operation_journal = journal
+    launcher._operation_journal = cast(Any, journal)
     thread = FakeJournalThread(journal)
     continuation = Mock()
     thread.result_ready.connect(continuation)
-    launcher._operation_journal_thread = thread
+    launcher._operation_journal_thread = cast(Any, thread)
     launcher._run_journal_operation = Mock(
         side_effect=lambda *a, **k: events.append("restore") or True
     )
@@ -116,7 +117,7 @@ def test_blocking_cleanup_waits_for_the_in_flight_journal_thread(qapp, tmp_path)
 def test_blocking_cleanup_clears_journal_finished_by_in_flight_thread(qapp, tmp_path):
     launcher = _launcher(tmp_path)
     journal = SimpleNamespace(state="applied")
-    launcher._operation_journal = journal
+    launcher._operation_journal = cast(Any, journal)
     thread = Mock()
     thread.journal = journal
 
@@ -124,7 +125,7 @@ def test_blocking_cleanup_clears_journal_finished_by_in_flight_thread(qapp, tmp_
         journal.state = "restored"
 
     thread.wait.side_effect = finish_restore
-    launcher._operation_journal_thread = thread
+    launcher._operation_journal_thread = cast(Any, thread)
     launcher._run_journal_operation = Mock(return_value=True)
 
     with patch("services.launch_service.retire_qthread"):
@@ -171,8 +172,10 @@ def test_startup_recovery_skips_while_game_is_running(qapp, tmp_path):
     assert (config_dir / "operation-shortcut-session" / "manifest.json").is_file()
 
 
-def test_vanilla_shortcut_recovers_the_shortcut_journal(monkeypatch, tmp_path):
-    recovered = []
+def test_vanilla_shortcut_recovers_the_shortcut_journal_before_plugin_hooks(
+    monkeypatch, tmp_path
+):
+    calls = []
     game_mode = SimpleNamespace(get_game_path=lambda _config: str(tmp_path))
     monkeypatch.setattr(game_runner, "_configure_logging", lambda: None)
     monkeypatch.setattr(
@@ -182,18 +185,25 @@ def test_vanilla_shortcut_recovers_the_shortcut_journal(monkeypatch, tmp_path):
     monkeypatch.setattr(game_runner, "_load_config", lambda: {})
     monkeypatch.setattr(game_runner, "get_user_data_root", lambda: str(tmp_path))
     monkeypatch.setattr(game_runner, "is_game_running", lambda: False)
-    monkeypatch.setattr(game_runner, "execute_shortcut_plugin_hook", lambda *a, **k: True)
+    monkeypatch.setattr(
+        game_runner,
+        "execute_shortcut_plugin_hook",
+        lambda _runtime, hook, *a, **k: calls.append(hook) or True,
+    )
     monkeypatch.setattr(game_runner, "_launch_game", lambda *a, **k: None)
     monkeypatch.setattr(game_runner, "_restore_shortcut_state", lambda *a, **k: True)
     monkeypatch.setattr(
         game_runner,
         "_recover_shortcut_operation_session",
-        lambda root, _journal_type: recovered.append(root) or True,
+        lambda root, _journal_type: calls.append(root) or True,
     )
 
     game_runner.run_shortcut("{}")
 
-    assert recovered == [tmp_path / "settings" / "operation-shortcut-session"]
+    assert calls[:2] == [
+        tmp_path / "settings" / "operation-shortcut-session",
+        "before_mod_apply_shortcut",
+    ]
 
 
 def test_vanilla_shortcut_skips_recovery_while_game_is_running(monkeypatch, tmp_path):

@@ -660,6 +660,17 @@ def run_shortcut(shortcut_arg: str):
         else None
     )
 
+    # Recover before the plugin hook, or the old journal would overwrite the saves the hook prepares.
+    if is_game_running():
+        logger.info("Skipping shortcut session recovery while a game is running")
+    else:
+        from services.mod_operation_executor import ModOperationJournal
+
+        if not _recover_shortcut_operation_session(
+            _shortcut_journal_root(), ModOperationJournal
+        ):
+            sys.exit(1)
+
     if not execute_shortcut_plugin_hook(
         runtime_service,
         "before_mod_apply_shortcut",
@@ -673,19 +684,6 @@ def run_shortcut(shortcut_arg: str):
         sys.exit(1)
 
     journal = None
-    if not mod_ids:
-        if is_game_running():
-            logger.info("Skipping shortcut session recovery while a game is running")
-        else:
-            from services.mod_operation_executor import ModOperationJournal
-
-            if not _recover_shortcut_operation_session(
-                _shortcut_journal_root(), ModOperationJournal
-            ):
-                _restore_shortcut_state(
-                    runtime_service, shortcut_plugin_context, shortcut_config, None
-                )
-                sys.exit(1)
     if mod_ids:
         journal = _execute_operation_plan(
             mod_ids,
