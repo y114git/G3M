@@ -247,9 +247,9 @@ class SaveManager(QObject):
             m = rx.match(entry)
             if m and os.path.isdir(os.path.join(self.save_path, entry)):
                 name = m.group(1)
-                cols.append((entry, name))
-        cols.sort(key=lambda x: x[0])
-        for new_idx, (old_folder, name) in enumerate(cols):
+                cols.append((entry, name, int(m.group(2))))
+        cols.sort(key=lambda x: x[2])
+        for new_idx, (old_folder, name, _) in enumerate(cols):
             new_folder = f'{name}_{new_idx}'
             if old_folder != new_folder:
                 try:
@@ -463,16 +463,18 @@ class SaveManager(QObject):
                 if not fp:
                     return False
                 self._last_browse_dir = os.path.dirname(fp)
-                if not re.fullmatch(f'filech{chapter}_[0-2]', os.path.basename(fp)):
+                if not (m := re.fullmatch(f'filech{chapter}_([0-2])', os.path.basename(fp))):
                     self.feedback_manager.show_message('warning', 'errors.invalid_file', tr('errors.wrong_save_file'))
                     return False
                 shutil.copy2(fp, src_fp)
+                src_fin_idx = save_slot_finish_map.get(int(m.group(1)), -1)
                 fin_idx = save_slot_finish_map.get(slot, -1)
-                fin_name = f'filech{chapter}_{fin_idx}'
-                fin_src = os.path.join(os.path.dirname(fp), fin_name)
-                fin_dst = os.path.join(base_cur, fin_name)
+                fin_src = os.path.join(os.path.dirname(fp), f'filech{chapter}_{src_fin_idx}')
+                fin_dst = os.path.join(base_cur, f'filech{chapter}_{fin_idx}')
                 if os.path.exists(fin_src):
                     shutil.copy2(fin_src, fin_dst)
+                elif os.path.exists(fin_dst):
+                    os.remove(fin_dst)
             else:
                 dir_ = self.settings_manager.pick_directory(
                     tr('dialogs.export_save_location'),
@@ -671,6 +673,7 @@ class SaveManager(QObject):
             return {}
         backup_info = {}
         empty_slots = {}
+        created = set()
         # Every slot the launch takes from the collection, so the progress made in the game goes back to it afterwards.
         collection_files = {}
         main_save_path = self.save_path
@@ -711,7 +714,7 @@ class SaveManager(QObject):
             backup_info[path] = backup_path
 
         def _rollback() -> None:
-            for target in empty_slots:
+            for target in created | empty_slots.keys():
                 _cleanup_path(target)
             for original_file, backup_file in backup_info.items():
                 if os.path.exists(backup_file):
@@ -735,6 +738,8 @@ class SaveManager(QObject):
                 try:
                     _backup_file(main_file)
                     if self._has_save_data(col_file):
+                        if main_file not in backup_info:
+                            created.add(main_file)
                         shutil.copy2(col_file, main_file)
                     elif os.path.exists(main_file):
                         os.remove(main_file)
@@ -758,6 +763,8 @@ class SaveManager(QObject):
                     try:
                         _backup_file(main_fin)
                         if self._has_save_data(col_fin):
+                            if main_fin not in backup_info:
+                                created.add(main_fin)
                             shutil.copy2(col_fin, main_fin)
                         elif os.path.exists(main_fin):
                             os.remove(main_fin)
