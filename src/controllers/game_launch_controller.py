@@ -24,7 +24,7 @@ from services.game_detection_service import get_running_game_process_name
 from services.localization_service import tr
 from ui.common.styling import get_launch_status_color
 from ui.dialogs.file_picker_dialog import GameBananaFilePickerDialog
-from ui.utils.thread_lifetime import retire_qthread
+from ui.utils.thread_lifetime import ManagedQThread, retire_qthread
 from utils.mod.utils import get_mod_id, is_gamebanana_id
 from utils.native_integration import get_existing_directory
 from utils.process_utils import format_filesystem_error, join_limited
@@ -34,6 +34,24 @@ logger = logging.getLogger(__name__)
 
 # How much of one update's progress is its download; installing the files is the rest.
 DOWNLOAD_SHARE = 0.85
+
+
+class _ExternalGameScan(ManagedQThread):
+    """One look for a game started outside G3M."""
+
+    found = pyqtSignal(str)
+
+    def __init__(self, process_names: tuple[str, ...] | None) -> None:
+        super().__init__()
+        self._process_names = process_names
+
+    def run(self) -> None:
+        try:
+            name = get_running_game_process_name(self._process_names) or ""
+        except Exception as error:
+            logger.warning("Could not check for a running game: %s", error)
+            return
+        self.found.emit(name)
 
 
 class GameLaunchController(QObject):
@@ -73,9 +91,11 @@ class GameLaunchController(QObject):
         self._window_hidden_for_launch = False
         self._external_process_status_visible = False
         self._external_process_missing_checks = 0
+        self._external_scan: _ExternalGameScan | None = None
+        # a scan walks every process, so it runs off the UI thread and only once a second
         self._external_game_timer = QTimer(self)
-        self._external_game_timer.setInterval(250)
-        self._external_game_timer.timeout.connect(self.refresh_external_game_process)
+        self._external_game_timer.setInterval(1000)
+        self._external_game_timer.timeout.connect(self._start_external_game_scan)
         self._external_game_timer.start()
         self._mod_update_worker = None
         self._mod_update_dialog = None
@@ -293,14 +313,36 @@ class GameLaunchController(QObject):
             self._external_game_timer.start()
         self.update_button_state()
 
-    def refresh_external_game_process(self) -> None:
-        if getattr(self.app_state, "game_is_running", False):
-            return
+    def _game_process_names(self) -> tuple[str, ...] | None:
         get_process_names: Callable[[], tuple[str, ...]] | None = getattr(
             self.app_state.game_mode, "get_process_names", None
         )
-        process_names = get_process_names() if callable(get_process_names) else None
-        current = get_running_game_process_name(process_names)
+        return get_process_names() if callable(get_process_names) else None
+
+    def _start_external_game_scan(self) -> None:
+        if getattr(self.app_state, "game_is_running", False) or self._external_scan is not None:
+            return
+        scan = _ExternalGameScan(self._game_process_names())
+        scan.found.connect(self._apply_external_game_process)
+        scan.finished.connect(lambda source=scan: self._on_external_scan_finished(source))
+        self._external_scan = scan
+        scan.start()
+
+    def _on_external_scan_finished(self, scan) -> None:
+        if self._external_scan is scan:
+            self._external_scan = None
+        retire_qthread(scan)
+
+    def refresh_external_game_process(self) -> None:
+        if getattr(self.app_state, "game_is_running", False):
+            return
+        self._apply_external_game_process(
+            get_running_game_process_name(self._game_process_names()) or ""
+        )
+
+    def _apply_external_game_process(self, current: str) -> None:
+        if getattr(self.app_state, "game_is_running", False):
+            return
         previous = getattr(self.app_state, "external_game_process_name", "")
         if current:
             self._external_process_missing_checks = 0
@@ -308,7 +350,7 @@ class GameLaunchController(QObject):
                 self.set_external_game_process_name(current)
         elif previous:
             self._external_process_missing_checks += 1
-            if self._external_process_missing_checks >= 4:
+            if self._external_process_missing_checks >= 2:
                 self._external_process_missing_checks = 0
                 self._external_process_status_visible = True
                 self.set_external_game_process_name(None)

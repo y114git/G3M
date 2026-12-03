@@ -3172,3 +3172,47 @@ def test_mod_update_progress_follows_the_current_record(download_status, progres
 
     expected = DOWNLOAD_SHARE * progress / 100
     controller._mod_update_dialog.set_progress.assert_called_once_with(1, 3, "Mod", expected, installing)
+
+
+def test_external_game_check_runs_off_the_ui_thread_and_reports_back(qtbot):
+    import threading
+
+    from controllers.game_launch_controller import GameLaunchController
+
+    app_state = SimpleNamespace(
+        game_mode=SimpleNamespace(supports_full_install=False),
+        game_is_running=False,
+        external_game_process_name="",
+        is_installing=False,
+        operation_cancelled=False,
+        is_patching=False,
+        initialization_completed=True,
+        local_config={},
+        action_button_text=None,
+        action_button_enabled=True,
+    )
+    used_mods_service = Mock()
+    used_mods_service.check_used_mods_need_updates.return_value = False
+    controller = GameLaunchController(
+        app_state=app_state,
+        feedback_service=Mock(),
+        mod_service=Mock(),
+        used_mods_service=used_mods_service,
+        settings_service=Mock(),
+        game_launcher=Mock(),
+        customization_service=Mock(),
+        app_window=Mock(),
+    )
+    controller._external_game_timer.stop()
+    scan_threads = []
+
+    def scan(_names):
+        scan_threads.append(threading.current_thread())
+        return "DELTARUNE.exe"
+
+    with patch("controllers.game_launch_controller.get_running_game_process_name", side_effect=scan):
+        controller._start_external_game_scan()
+        qtbot.waitUntil(lambda: app_state.external_game_process_name == "DELTARUNE.exe", timeout=3000)
+        qtbot.waitUntil(lambda: controller._external_scan is None, timeout=3000)
+
+    assert scan_threads and scan_threads[0] is not threading.main_thread()
