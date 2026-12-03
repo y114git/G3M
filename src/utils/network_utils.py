@@ -65,6 +65,13 @@ def _build_session():
     return s
 
 
+def _safe_basename(name):
+    base = name.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].strip()
+    if base in ("", ".", "..") or re.match(r"^[A-Za-z]:", base):
+        return ""
+    return base
+
+
 def get_filename_from_url(s, url):
     try:
         from urllib.parse import unquote, urlparse
@@ -74,20 +81,26 @@ def get_filename_from_url(s, url):
             m := re.search(r"filename\*?=(.+)", cd, re.I)
         ):
             f = m.group(1).strip()
-            return (
+            name = _safe_basename(
                 unquote(f[7:], "utf-8")
                 if f.lower().startswith("utf-8''")
                 else f.strip("\"'")
             )
+            if name:
+                return name
         p = urlparse(url).path
-        if p and p != "/" and "." in (bn := os.path.basename(unquote(p))):
+        if (
+            p
+            and p != "/"
+            and "." in (bn := _safe_basename(unquote(p)))
+        ):
             return bn
     except Exception as e:
         logger.debug(
             f"get_filename_from_url: failed to derive filename from headers/url {url}: {e}",
             exc_info=True,
         )
-    return Path(url.split("?", 1)[0]).name or "file.tmp"
+    return _safe_basename(Path(url.split("?", 1)[0]).name) or "file.tmp"
 
 
 def _validate_trusted_download_url(url: str, allowed_hosts: frozenset[str]) -> None:
@@ -137,6 +150,8 @@ def download_file(
     # The size comes from the first full GET: a separate HEAD walks the whole redirect chain again before any byte arrives.
     expected_size = 0
     for attempt in range(1, max_retries + 1):
+        if cancel_check and cancel_check():
+            raise RuntimeError("download_cancelled")
         try:
             current_size = os.path.getsize(tmp_path) if os.path.exists(tmp_path) else 0
             headers = (
@@ -210,9 +225,11 @@ def download_file(
                 and (os.path.getsize(tmp_path) if os.path.exists(tmp_path) else 0)
                 < expected_size
             ):
-                continue
+                raise OSError("incomplete download")
             return
         except (requests.RequestException, OSError):
+            if cancel_check and cancel_check():
+                raise RuntimeError("download_cancelled") from None
             if attempt >= max_retries:
                 raise
             time.sleep(min(2.0, 0.2 * attempt))

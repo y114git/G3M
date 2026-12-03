@@ -152,6 +152,7 @@ class DownloadsManager(QObject):
         if not record:
             return
         worker = self._workers.pop(record_id, None)
+        self._download_generations.pop(record_id, None)
         if worker and hasattr(worker, "cancel"):
             worker.cancel()
             with contextlib.suppress(Exception):
@@ -183,7 +184,8 @@ class DownloadsManager(QObject):
                 ext = e
                 break
         target_path = os.path.join(
-            self._store.downloads_dir, f"{record.id}__{safe_name}{ext}"
+            # The generation keeps a stale worker's cleanup away from a retry's file.
+            self._store.downloads_dir, f"{record.id}__g{generation}__{safe_name}{ext}"
         )
 
         if record.source_file_path and os.path.exists(record.source_file_path):
@@ -294,7 +296,6 @@ class DownloadsManager(QObject):
             )
             return
         worker = self._workers.pop(record_id, None)
-        self._download_generations.pop(record_id, None)
         self._progress_emit_state.pop(record_id, None)
         _cleanup_worker(worker)
         if record.download_status not in (
@@ -436,6 +437,7 @@ class DownloadsManager(QObject):
         if record.delete_after_use:
             record.use_status = UseStatus.READY
             self.record_updated.emit(record)
+            self._download_generations.pop(record.id, None)
             self._store.delete_file_for_record(record)
             self._store.remove(record.id)
             self.record_removed.emit(record.id)
@@ -672,6 +674,7 @@ class DownloadsManager(QObject):
         record.ever_installed = True
         record.use_status = UseStatus.READY
         if record.delete_after_use:
+            self._download_generations.pop(record.id, None)
             self._store.delete_file_for_record(record)
             self._store.remove(record.id)
             self.record_removed.emit(record.id)

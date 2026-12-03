@@ -316,3 +316,62 @@ def test_a_mod_that_needs_manual_install_is_tried_automatically_unless_the_setti
     stored = manager._store.find("manual")
     assert stored is not None
     assert stored.use_status == UseStatus.NEEDS_MANUAL
+
+
+def test_each_download_attempt_uses_its_own_target_path(tmp_path, monkeypatch) -> None:
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+    record = DownloadRecord(
+        id="download-attempt-paths",
+        display_name="Mod",
+        source_url="https://example.com/mod.zip",
+        download_status=DownloadStatus.QUEUED,
+    )
+    manager.store.add(record)
+    paths = []
+
+    def fake_worker(_record_id, _url, target_path, **_kwargs):
+        paths.append(target_path)
+        return Mock()
+
+    monkeypatch.setattr("workers.download_worker.DownloadWorker", fake_worker)
+
+    manager._start_download(record)
+    manager._start_download(record)
+
+    assert paths[0] != paths[1]
+    assert all(Path(p).name.startswith(f"{record.id}__") for p in paths)
+
+
+def test_download_generations_keep_advancing_across_cancel_and_retries(
+    tmp_path, monkeypatch
+) -> None:
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+    record = DownloadRecord(
+        id="cancel-retry-gen",
+        display_name="Mod",
+        source_url="https://example.com/mod.zip",
+        download_status=DownloadStatus.QUEUED,
+    )
+    manager.store.add(record)
+    attempts = []
+
+    def fake_worker(_record_id, _url, target_path, **_kwargs):
+        worker = Mock()
+        worker.download_finished = SimpleNamespace(
+            connect=lambda callback: attempts.append((target_path, callback))
+        )
+        return worker
+
+    monkeypatch.setattr("workers.download_worker.DownloadWorker", fake_worker)
+
+    manager._start_download(record)
+    manager.action_cancel_download(record.id)
+    manager.action_retry(record.id)
+    attempts[1][1](record.id, False, "network error", "")
+    manager.action_retry(record.id)
+
+    assert len({path for path, _ in attempts}) == 3
+    attempts[0][1](record.id, True, "", attempts[0][0])
+    assert record.download_status == DownloadStatus.DOWNLOADING
+    assert manager._workers[record.id] is not None
+
