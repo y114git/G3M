@@ -175,7 +175,11 @@ def perform_close_cleanup(w):
         with contextlib.suppress(Exception):
             shutdown_image_loader_pool(remaining_timeout_ms())
         background_operations.cancel_threads(remaining_timeout_ms())
-        w.game_launcher._cleanup_direct_launch_files(blocking=True)
+        if w.game_launcher.is_game_running is True:
+            # restoring under a live game would corrupt it; the next session recovers the journal
+            logger.info("Game still running at close; leaving the operation journal for recovery")
+        else:
+            w.game_launcher._cleanup_direct_launch_files(blocking=True)
         background_operations.cancel_processes()
         if getattr(w, "main_tab_widget", None):
             w.app_state.local_config["last_active_tab"] = (

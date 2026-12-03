@@ -22,6 +22,7 @@ from services.game_detection_service import (
     get_game_name_string,
     get_game_type_string,
     get_matching_process_identities,
+    is_game_running,
 )
 from services.launch_transaction import LaunchState, LaunchTransaction
 from services.localization_service import tr
@@ -95,6 +96,7 @@ class GameLauncher(QObject):
         self._operation_journal: ModOperationJournal | None = None
         self._operation_journal_thread = None
         self._session_recovery_thread = None
+        self._pending_recovery_roots: list[Path] = []
         self._cleanup_callbacks: list = []
         self._cleanup_pending = False
         self._dependency_resolution_thread = None
@@ -158,6 +160,10 @@ class GameLauncher(QObject):
             return
         thread._g3m_worker = worker
         retire_qthread(thread)
+
+    @property
+    def is_game_running(self) -> bool:
+        return self.launch_transaction.state == LaunchState.RUNNING
 
     def _launch_status_color(self) -> str:
         return get_launch_status_color(getattr(self.app_state, "local_config", None))
@@ -1224,6 +1230,9 @@ class GameLauncher(QObject):
 
     def _operation_session_root(self) -> Path:
         return Path(self.app_state.config_dir) / "operation-session"
+
+    def _shortcut_session_root(self) -> Path:
+        return Path(self.app_state.config_dir) / "operation-shortcut-session"
 
     @staticmethod
     def _ordered_selected_mod_ids(
@@ -2301,8 +2310,10 @@ class GameLauncher(QObject):
         if callback is not None:
             self._cleanup_callbacks.append(callback)
         if self._operation_journal_thread is not None:
-            self._cleanup_pending = True
-            return
+            if not blocking:
+                self._cleanup_pending = True
+                return
+            self._drain_journal_operations()
         self._cleanup_pending = False
         operation_journal = self._operation_journal
         restore_transaction = operation_journal is not None and self.launch_transaction.state in {
@@ -2328,6 +2339,7 @@ class GameLauncher(QObject):
                 restored,
                 errors,
                 error,
+                blocking,
             ),
             journal=operation_journal,
             cleanup_info=cleanup_info,
@@ -2335,6 +2347,25 @@ class GameLauncher(QObject):
             include_error=True,
             force=force,
         )
+
+    def _drain_journal_operations(self) -> None:
+        """Wait for an in-flight journal thread without dispatching queued callbacks."""
+        self._cleanup_pending = False
+        thread = self._operation_journal_thread
+        if thread is None:
+            return
+        with contextlib.suppress(RuntimeError, TypeError):
+            thread.result_ready.disconnect()
+        thread.wait()
+        self._operation_journal_thread = None
+        journal = getattr(thread, "journal", None)
+        if (
+            journal is not None
+            and journal is self._operation_journal
+            and getattr(journal, "state", None) in {"restored", "retired"}
+        ):
+            self._operation_journal = None
+        retire_qthread(thread)
 
     def _on_direct_cleanup_finished(
         self,
@@ -2344,10 +2375,11 @@ class GameLauncher(QObject):
         restored: bool,
         errors: list[str],
         error: Exception | None,
+        blocking: bool = False,
     ) -> None:
         if isinstance(error, ModRecoveryConflictError):
             self._resolve_direct_cleanup_conflict(
-                operation_journal, restore_transaction, cleanup_info, error
+                operation_journal, restore_transaction, cleanup_info, error, blocking
             )
             return
         self._complete_direct_cleanup(
@@ -2360,6 +2392,7 @@ class GameLauncher(QObject):
         restore_transaction: bool,
         cleanup_info: dict | None,
         error: ModRecoveryConflictError,
+        blocking: bool = False,
     ) -> None:
         choice = self._ask_recovery_conflict(error)
         if choice == "force" and operation_journal is not None:
@@ -2372,11 +2405,13 @@ class GameLauncher(QObject):
                     restored,
                     errors,
                     retry_error,
+                    blocking,
                 ),
                 journal=operation_journal,
                 cleanup_info=cleanup_info,
                 force=True,
                 include_error=True,
+                blocking=blocking,
             )
             return
         if operation_journal is not None:
@@ -2392,6 +2427,7 @@ class GameLauncher(QObject):
                 journal=operation_journal,
                 cleanup_info=cleanup_info,
                 include_error=True,
+                blocking=blocking,
             )
             return
         self._complete_direct_cleanup(
@@ -2508,12 +2544,23 @@ class GameLauncher(QObject):
         """Restore the one durable operation journal left by an interrupted launch."""
         if self.is_recovering_session:
             return
-        journal_root = self._operation_session_root()
-        if not (journal_root / "manifest.json").is_file():
+        roots = [
+            root
+            for root in (
+                self._operation_session_root(),
+                self._shortcut_session_root(),
+            )
+            if (root / "manifest.json").is_file()
+        ]
+        if not roots:
             return
+        if is_game_running():
+            logger.info("Skipping previous session recovery while a game is running")
+            return
+        self._pending_recovery_roots = roots[1:]
         self.launch_transaction = LaunchTransaction()
         self.launch_transaction.transition(LaunchState.RECOVERING)
-        self._start_session_recovery(journal_root, "recover")
+        self._start_session_recovery(roots[0], "recover")
 
     @property
     def is_recovering_session(self) -> bool:
@@ -2548,6 +2595,9 @@ class GameLauncher(QObject):
         recovered: bool,
         errors: list[str],
     ) -> None:
+        if recovered and self._pending_recovery_roots:
+            self._start_session_recovery(self._pending_recovery_roots.pop(0), "recover")
+            return
         if recovered:
             self.launch_transaction.transition(LaunchState.COMPLETED)
             self._safe_feedback_status(
@@ -2561,6 +2611,7 @@ class GameLauncher(QObject):
             else:
                 self._start_session_recovery(journal_root, "retire")
             return
+        self._pending_recovery_roots = []
         self.launch_transaction.fail("operation-recovery")
         logger.error("operation session recovery failed: %s", "; ".join(errors))
         self._safe_feedback_status(
