@@ -57,10 +57,14 @@ class ImageLoaderRunnable(QRunnable):
         self.signals = signals
 
     def _emit_error(self, message: str) -> None:
+        if self.signals is None:
+            return
         with contextlib.suppress(Exception):
             self.signals.error.emit(self.url, message)
 
     def _emit_result(self, image: QImage) -> None:
+        if self.signals is None:
+            return
         with contextlib.suppress(Exception):
             self.signals.result.emit(image)
 

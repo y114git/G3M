@@ -61,8 +61,9 @@ def test_start_enables_presence_by_default():
 
 
 def test_start_without_client_id_does_not_publish_presence():
-    service = _service()
-    service._client.client_id = ""
+    client = _FakeDiscordClient()
+    client.client_id = ""
+    service = _service(client=client)
 
     service.start()
 

@@ -620,6 +620,7 @@ def test_save_editor_cell_editor_fits_its_row(tmp_path, qapp, qtbot):
 
 def test_a_summary_written_twice_by_the_game_is_replaced_once(tmp_path):
     spec = importlib.util.spec_from_file_location("dr_save_utils_test", PLUGIN_DIR / "save_utils.py")
+    assert spec is not None and spec.loader is not None
     save_utils = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(save_utils)
     ini = tmp_path / "dr.ini"

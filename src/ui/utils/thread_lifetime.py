@@ -41,7 +41,7 @@ def release_on_owner_thread(obj) -> None:
     if obj is None:
         return
     with contextlib.suppress(RuntimeError, TypeError):
-        sip.transferto(obj, None)
+        sip.transferto(obj, None)  # pyright: ignore[reportArgumentType]  # sip accepts None: C++ takes ownership
         obj.deleteLater()
 
 

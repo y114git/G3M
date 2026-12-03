@@ -679,7 +679,7 @@ class _ImageFetchRunnable(QRunnable):
             resp = get_session().get(self.url, timeout=15)
             resp.raise_for_status()
             data = resp.content
-            if data:
+            if data and self.signals is not None:
                 with contextlib.suppress(RuntimeError):
                     self.signals.loaded.emit(self.url, data)
         except Exception as e:
