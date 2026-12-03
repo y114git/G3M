@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import struct
+import threading
 import time
 from collections.abc import Callable
 from contextlib import suppress
@@ -16,6 +18,8 @@ from PyQt6.QtWidgets import QApplication, QWidget
 
 from config.config import DRP_CLIENT_ID
 from services.localization_service import localization_service
+
+logger = logging.getLogger(__name__)
 
 LARGE_IMAGE_KEY = "g3m_icon"
 LARGE_IMAGE_TEXT = "G3M"
@@ -54,6 +58,7 @@ class _DiscordIPCClient:
                 self._handle = handle
                 self._pipe_index = index
                 self._send_packet(0, {"v": 1, "client_id": self.client_id})
+                self._read_reply()
                 return True
             except OSError:
                 self.close()
@@ -85,10 +90,27 @@ class _DiscordIPCClient:
                     "nonce": str(time.time_ns()),
                 },
             )
+            self._read_reply()
             return True
         except OSError:
             self.close()
             return False
+
+    def _read_exact(self, size: int) -> bytes:
+        data = b""
+        while len(data) < size:
+            chunk = self._handle.read(size - len(data)) if self._handle else b""
+            if not chunk:
+                raise OSError("Discord IPC closed")
+            data += chunk
+        return data
+
+    def _read_reply(self) -> None:
+        # Discord answers every packet; unread answers fill the pipe until a later write blocks.
+        opcode, length = struct.unpack("<ii", self._read_exact(8))
+        self._read_exact(length)
+        if opcode == 2:
+            raise OSError("Discord closed the IPC connection")
 
     def _send_packet(self, opcode: int, payload: dict[str, Any]) -> None:
         if self._handle is None:
@@ -101,6 +123,74 @@ class _DiscordIPCClient:
         self._handle.write(struct.pack("<ii", opcode, len(data)))
         self._handle.write(data)
         self._handle.flush()
+
+
+class _BackgroundDiscordClient:
+    """Runs the Discord pipe on its own thread, so a slow, full or missing Discord never stalls the UI."""
+
+    _RESEND_SECONDS = 15.0
+
+    def __init__(self, client: _DiscordIPCClient) -> None:
+        self._client = client
+        self._requests: list[tuple[str, dict[str, Any] | None]] = []
+        self._wake = threading.Condition()
+        self._idle = threading.Event()
+        self._idle.set()
+        self._last: dict[str, Any] | None = None
+        self._thread: threading.Thread | None = None
+
+    @property
+    def client_id(self) -> str:
+        return self._client.client_id
+
+    def set_activity(self, activity: dict[str, Any]) -> bool:
+        self._submit("set", activity)
+        return True
+
+    def clear_activity(self) -> bool:
+        self._submit("set", None)
+        return True
+
+    def close(self) -> None:
+        self._submit("close", None)
+        self._idle.wait(0.5)  # gives the last clear a moment on shutdown, never more
+
+    def _submit(self, kind: str, activity: dict[str, Any] | None) -> None:
+        with self._wake:
+            if kind == "set" and self._requests and self._requests[-1][0] == "set":
+                self._requests[-1] = (kind, activity)
+            else:
+                self._requests.append((kind, activity))
+            self._idle.clear()
+            self._wake.notify()
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, name="g3m-discord-presence", daemon=True)
+                self._thread.start()
+
+    def _run(self) -> None:
+        while True:
+            with self._wake:
+                if not self._requests:
+                    self._idle.set()
+                    self._wake.wait(self._RESEND_SECONDS)
+                request = self._requests.pop(0) if self._requests else None
+            try:
+                if request is None:
+                    if self._last is not None:  # Discord opened or restarted since the last send
+                        self._client.set_activity(self._last)
+                elif request[0] == "close":
+                    self._last = None
+                    self._client.close()
+                else:
+                    self._last = request[1]
+                    if request[1] is None:
+                        self._client.clear_activity()
+                    else:
+                        self._client.set_activity(request[1])
+            except Exception as error:
+                logger.warning("Discord presence update failed: %s", error)
+                with suppress(Exception):
+                    self._client.close()
 
 
 class DiscordRichPresenceService(QObject):
@@ -116,7 +206,8 @@ class DiscordRichPresenceService(QObject):
         super().__init__(parent)
         self.app_state = app_state
         self.used_mods_service = used_mods_service
-        self._client = client or _DiscordIPCClient(DRP_CLIENT_ID)
+        self._client = client or _BackgroundDiscordClient(_DiscordIPCClient(DRP_CLIENT_ID))
+        self._sent_activity: dict[str, Any] | None = None
         self._time_provider = time_provider or (lambda: int(time.time()))
         self._timer: QTimer | None = None
         self._enabled = False
@@ -243,8 +334,13 @@ class DiscordRichPresenceService(QObject):
     def _sync_presence(self) -> None:
         if not self._enabled or not self._dirty:
             return
-        if self._client.set_activity(self._build_activity(self._state)):
+        activity = self._build_activity(self._state)
+        if activity == self._sent_activity:  # the timer refreshes every second; Discord hears only changes
             self._dirty = False
+            return
+        if self._client.set_activity(activity):
+            self._dirty = False
+            self._sent_activity = activity
 
     def _build_activity(self, state: _PresenceState) -> dict[str, Any]:
         activity: dict[str, Any] = {
@@ -261,6 +357,7 @@ class DiscordRichPresenceService(QObject):
 
     def _clear_presence(self) -> None:
         self._dirty = False
+        self._sent_activity = None
         self._client.clear_activity()
 
     def _resolve_override_presence(self, semantic_key: str) -> dict[str, Any]:
