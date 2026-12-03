@@ -16,7 +16,7 @@ from typing import Any
 from PyQt6.QtCore import QObject, QTimer
 from PyQt6.QtWidgets import QApplication, QWidget
 
-from config.config import DRP_CLIENT_ID
+from config.config import DRP_CLIENT_ID, G3M_REPO_URL
 from services.localization_service import localization_service
 
 logger = logging.getLogger(__name__)
@@ -350,6 +350,9 @@ class DiscordRichPresenceService(QObject):
                 "large_text": LARGE_IMAGE_TEXT,
             },
             "instance": False,
+            "buttons": [
+                {"label": self._tr("discord_rich_presence.download_button"), "url": G3M_REPO_URL}
+            ],
         }
         if state.start_timestamp is not None:
             activity["timestamps"] = {"start": state.start_timestamp}

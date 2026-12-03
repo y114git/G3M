@@ -66,6 +66,7 @@ PLUGIN_CATALOG_URL = "https://raw.githubusercontent.com/y114git/G3M/main/catalog
 THEME_CATALOG_URL = "https://raw.githubusercontent.com/y114git/G3M/main/catalog/themes/themes.json"
 MOD_CATALOG_URL = "https://raw.githubusercontent.com/y114git/G3M/main/catalog/mods/mods.json"
 STUDIO_URL = "https://github.com/y114git/G3MStudio"
+G3M_REPO_URL = "https://github.com/y114git/G3M"
 PLUGIN_HOOKS = {
     "before_mod_apply",
     "after_mod_apply_before_launch",

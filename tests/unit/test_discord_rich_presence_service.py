@@ -263,3 +263,14 @@ def test_discord_replies_are_read_so_the_pipe_never_fills():
 
     assert client.set_activity({"details": "a"}) is True
     assert handle.read.call_count >= 2
+
+
+def test_presence_has_a_download_button_to_the_g3m_repo():
+    from config.config import G3M_REPO_URL
+
+    service = _service()
+    service.start()
+
+    assert vars(service._client)["activities"][-1]["buttons"] == [
+        {"label": "Download G3M", "url": G3M_REPO_URL}
+    ]

@@ -1696,7 +1696,8 @@
       "playing": "Играет в {game}",
       "playing_with_mods": "Играет в {game} с {mods_amount} модами",
       "unknown_game": "игру"
-    }
+    },
+    "download_button": "Скачать G3M"
   },
     "problems": {
         "mod_config_unreadable": "Конфигурацию мода не удалось прочитать. Возможно, мод повреждён. Переустановите мод.",

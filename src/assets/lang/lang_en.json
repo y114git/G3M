@@ -1696,7 +1696,8 @@
       "playing": "Playing {game}",
       "playing_with_mods": "Playing {game} with {mods_amount} mods",
       "unknown_game": "a game"
-    }
+    },
+    "download_button": "Download G3M"
   },
     "problems": {
         "mod_config_unreadable": "The mod configuration could not be read. The mod may be damaged. Reinstall the mod.",

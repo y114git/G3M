@@ -1673,7 +1673,8 @@
       "playing": "{game} をプレイ中",
       "playing_with_mods": "{mods_amount} 個の MOD で {game} をプレイ中",
       "unknown_game": "ゲーム"
-    }
+    },
+    "download_button": "G3Mをダウンロード"
   },
     "problems": {
         "mod_config_unreadable": "MODの設定を読み込めませんでした。MODが壊れている可能性があります。MODを再インストールしてください。",

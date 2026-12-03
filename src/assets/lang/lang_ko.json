@@ -1672,7 +1672,8 @@
       "playing": "{game} 플레이 중",
       "playing_with_mods": "{mods_amount}개 모드와 함께 {game} 플레이 중",
       "unknown_game": "게임"
-    }
+    },
+    "download_button": "G3M 다운로드"
   },
     "problems": {
         "mod_config_unreadable": "모드 설정을 읽을 수 없습니다. 모드가 손상되었을 수 있습니다. 모드를 다시 설치하세요.",

@@ -1667,7 +1667,8 @@
       "playing": "正在游玩 {game}",
       "playing_with_mods": "正在游玩 {game}，已启用 {mods_amount} 个模组",
       "unknown_game": "一款游戏"
-    }
+    },
+    "download_button": "下载 G3M"
   },
     "problems": {
         "mod_config_unreadable": "无法读取模组配置。模组可能已损坏。请重新安装模组。",
