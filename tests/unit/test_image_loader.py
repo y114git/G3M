@@ -52,3 +52,20 @@ def test_signals_of_a_finished_load_are_deleted_on_the_ui_thread_not_the_worker(
     assert errors == ["invalid_url"]
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
     assert sip.isdeleted(signals)
+
+
+def test_signals_of_a_finished_rich_text_image_fetch_are_deleted_on_the_ui_thread(qapp, monkeypatch):
+    from ui.common import rich_html
+
+    def offline():
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(rich_html, "get_session", offline)
+    signals = rich_html._ImageSignals()
+    worker = threading.Thread(target=rich_html._ImageFetchRunnable("https://example.com/a.png", signals).run)
+    worker.start()
+    worker.join()
+
+    assert not sip.ispyowned(signals)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+    assert sip.isdeleted(signals)

@@ -10,7 +10,6 @@ import html as html_lib
 import logging
 import os
 import re
-import weakref
 from collections import OrderedDict
 from pathlib import PureWindowsPath
 from typing import cast
@@ -31,6 +30,7 @@ from config.config import (
 from services.background_operations import background_operations
 from services.localization_service import tr
 from ui.utils.image_loader import get_image_loader_pool
+from ui.utils.thread_lifetime import release_on_owner_thread
 from utils.network_utils import get_session
 
 logger = logging.getLogger(__name__)
@@ -671,7 +671,7 @@ class _ImageFetchRunnable(QRunnable):
     def __init__(self, url: str, signals: _ImageSignals) -> None:
         super().__init__()
         self.url = url
-        self._signals_ref = weakref.ref(signals)
+        self.signals = signals
         self.setAutoDelete(True)
 
     def run(self):
@@ -679,12 +679,14 @@ class _ImageFetchRunnable(QRunnable):
             resp = get_session().get(self.url, timeout=15)
             resp.raise_for_status()
             data = resp.content
-            signals = self._signals_ref()
-            if data and signals is not None:
+            if data:
                 with contextlib.suppress(RuntimeError):
-                    signals.loaded.emit(self.url, data)
+                    self.signals.loaded.emit(self.url, data)
         except Exception as e:
             logger.debug(f"RichHTML: Failed to load image {self.url}: {e}")
+        finally:
+            signals, self.signals = self.signals, None
+            release_on_owner_thread(signals)
 
 
 _IMAGE_CACHE = OrderedDict()
@@ -731,7 +733,6 @@ def load_remote_images(
         current["width"] = max(current.get("width", 0), request.get("width", 0))
         current["height"] = max(current.get("height", 0), request.get("height", 0))
 
-    signals = _ImageSignals(browser)
     pool = get_image_loader_pool()
 
     def _apply_image_resource(url: str, image: QImage):
@@ -779,8 +780,6 @@ def load_remote_images(
         _cache_image(url, img)
         _apply_image_resource(url, img)
 
-    signals.loaded.connect(_on_loaded)
-
     for url in requests_by_url:
         cached = _IMAGE_CACHE.get(url)
         if isinstance(cached, QImage) and not cached.isNull():
@@ -794,6 +793,9 @@ def load_remote_images(
                 _cache_image(url, img)
                 _apply_image_resource(url, img)
             continue
+        # each fetch owns its signals, which the UI thread deletes after the result: never the browser's child, which could die mid-emit
+        signals = _ImageSignals()
+        signals.loaded.connect(_on_loaded)
         runnable = _ImageFetchRunnable(url, signals)
         background_operations.start_runnable(pool, runnable)
 
