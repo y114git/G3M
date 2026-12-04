@@ -650,13 +650,14 @@ def test_launch_checkpoints_plugin_changes_before_starting_game(qtbot, tmp_path)
     )
     journal = Mock()
     launcher._operation_journal = journal
-    launcher._finalize_launch_after_plugin_hooks = Mock()
+    finalize = launcher._finalize_launch_after_plugin_hooks = Mock()
 
     launcher._on_plugin_hook_finished(({}, False), True)
 
-    qtbot.waitUntil(lambda: journal.checkpoint.called)
+    # the checkpoint runs on a worker thread; its result reaches the launcher one event later
+    qtbot.waitUntil(lambda: finalize.called)
     journal.checkpoint.assert_called_once_with()
-    launcher._finalize_launch_after_plugin_hooks.assert_called_once_with(
+    finalize.assert_called_once_with(
         {}, False, journal_checkpointed=True
     )
 
