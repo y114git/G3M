@@ -601,7 +601,7 @@ def test_icon_path_cannot_leave_the_archive(tmp_path):
     secret = tmp_path / "id_rsa"
     secret.write_text("key", encoding="utf-8")
 
-    for icon in (str(secret), "../id_rsa"):
+    for icon in (str(secret), "../id_rsa", r"..\id_rsa"):
         metadata = {"icon": icon}
         PizzaOvenConversionService._copy_icon_asset(str(source), str(target), metadata)
         assert metadata["icon"] == icon

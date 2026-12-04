@@ -1072,13 +1072,17 @@ class PizzaOvenConversionService:
             return
         # the archive names the icon: an absolute or ../ path must not pull in a file from outside it
         root = os.path.realpath(source_dir)
-        icon_source = os.path.realpath(
-            os.path.join(root, icon_value.replace("/", os.sep).replace("\\", os.sep))
-        )
-        if os.path.commonpath([root, icon_source]) != root or not os.path.isfile(icon_source):
-            icon_source = os.path.join(root, os.path.basename(icon_value.replace("\\", "/")))
-            if not os.path.isfile(icon_source):
-                return
+        relative = icon_value.replace("\\", "/")
+        for candidate in (relative, os.path.basename(relative)):
+            icon_source = os.path.realpath(os.path.join(root, candidate.replace("/", os.sep)))
+            try:
+                inside = os.path.commonpath([root, icon_source]) == root
+            except ValueError:  # another drive
+                inside = False
+            if inside and os.path.isfile(icon_source):
+                break
+        else:
+            return
         icon_name = os.path.basename(icon_source)
         shutil.copy2(icon_source, os.path.join(target_mod_dir, icon_name))
         metadata["icon"] = icon_name
