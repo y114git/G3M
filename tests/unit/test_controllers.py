@@ -3216,3 +3216,41 @@ def test_external_game_check_runs_off_the_ui_thread_and_reports_back(qtbot):
         qtbot.waitUntil(lambda: controller._external_scan is None, timeout=3000)
 
     assert scan_threads and scan_threads[0] is not threading.main_thread()
+
+
+def test_shutdown_stops_external_game_scans_and_ignores_late_results(qtbot):
+    from controllers.game_launch_controller import GameLaunchController
+
+    app_state = SimpleNamespace(
+        game_mode=SimpleNamespace(supports_full_install=False),
+        game_is_running=False,
+        external_game_process_name="",
+        is_installing=False,
+        operation_cancelled=False,
+        is_patching=False,
+        initialization_completed=True,
+        local_config={},
+        action_button_text=None,
+        action_button_enabled=True,
+    )
+    used_mods_service = Mock()
+    used_mods_service.check_used_mods_need_updates.return_value = False
+    controller = GameLaunchController(
+        app_state=app_state,
+        feedback_service=Mock(),
+        mod_service=Mock(),
+        used_mods_service=used_mods_service,
+        settings_service=Mock(),
+        game_launcher=Mock(),
+        customization_service=Mock(),
+        app_window=Mock(),
+    )
+    assert controller._external_game_timer.isActive()
+
+    controller.shutdown()
+    controller._apply_external_game_process("DELTARUNE.exe")
+    controller._start_external_game_scan()
+
+    assert not controller._external_game_timer.isActive()
+    assert app_state.external_game_process_name == ""
+    assert controller._external_scan is None

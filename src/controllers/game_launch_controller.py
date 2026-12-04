@@ -67,6 +67,8 @@ class GameLaunchController(QObject):
     show_pending_dialogs_requested = pyqtSignal()
     pending_updates_changed = pyqtSignal(list)
 
+    _shut_down = False
+
     def __init__(
         self,
         app_state,
@@ -319,8 +321,17 @@ class GameLaunchController(QObject):
         )
         return get_process_names() if callable(get_process_names) else None
 
+    def shutdown(self) -> None:
+        """Stop scanning for an external game; a scan still running reports to no one."""
+        self._shut_down = True
+        self._external_game_timer.stop()
+
     def _start_external_game_scan(self) -> None:
-        if getattr(self.app_state, "game_is_running", False) or self._external_scan is not None:
+        if (
+            self._shut_down
+            or getattr(self.app_state, "game_is_running", False)
+            or self._external_scan is not None
+        ):
             return
         scan = _ExternalGameScan(self._game_process_names())
         scan.found.connect(self._apply_external_game_process)
@@ -341,7 +352,7 @@ class GameLaunchController(QObject):
         )
 
     def _apply_external_game_process(self, current: str) -> None:
-        if getattr(self.app_state, "game_is_running", False):
+        if self._shut_down or getattr(self.app_state, "game_is_running", False):
             return
         previous = getattr(self.app_state, "external_game_process_name", "")
         if current:

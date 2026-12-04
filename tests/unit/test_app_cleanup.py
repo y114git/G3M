@@ -134,3 +134,29 @@ def test_perform_close_cleanup_skips_threads_managed_by_session(qapp):
 
     stopped = [call.args[0] for call in safe_stop_thread.call_args_list]
     assert session_thread not in stopped
+
+
+def test_perform_close_cleanup_stops_repeating_timers(qapp):
+    from app.cleanup import perform_close_cleanup
+
+    root = QObject()
+    vars(root)["_safe_set_parent_none"] = Mock()
+    vars(root)["customization_service"] = Mock()
+    vars(root)["game_launch"] = Mock()
+    vars(root)["settings_service"] = Mock()
+    vars(root)["app_state"] = Mock()
+    vars(root)["app_state"].local_config = {}
+    vars(root)["hide"] = Mock()
+    vars(root)["game_launcher"] = Mock()
+    vars(root)["game_launcher"].monitor_thread = None
+    vars(root)["game_launcher"].is_game_running = False
+
+    with (
+        patch("app.cleanup.QThreadPool.globalInstance", return_value=None),
+        patch("app.cleanup.shutdown_compatibility_job_pool"),
+        patch("app.cleanup.QApplication.processEvents"),
+    ):
+        perform_close_cleanup(root)
+
+    vars(root)["customization_service"].cleanup.assert_called_once_with()
+    vars(root)["game_launch"].shutdown.assert_called_once_with()

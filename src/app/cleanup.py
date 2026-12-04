@@ -121,7 +121,8 @@ def perform_close_cleanup(w):
     try:
         # one failing service must not skip restoring the game files further down
         for stop in (
-            w.customization_service.stop_background_music,
+            w.customization_service.cleanup,
+            getattr(getattr(w, "game_launch", None), "shutdown", None),
             getattr(getattr(w, "discord_rich_presence_service", None), "shutdown", None),
             getattr(getattr(w, "session_manager", None), "stop", None),
         ):
