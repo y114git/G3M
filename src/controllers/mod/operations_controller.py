@@ -110,9 +110,7 @@ class ModOperationsController:
             return
         self.install_mod(mod)
 
-    def _install_gamebanana_mod(
-        self, mod, force=False, is_update=False, selected_file=None
-    ):
+    def _install_gamebanana_mod(self, mod, selected_file=None):
         try:
             self._enqueue_gamebanana_download(mod, selected_file)
         except Exception as e:
@@ -350,7 +348,7 @@ class ModOperationsController:
         except Exception as e:
             logger.debug("_notify_gamebanana_card_refresh failed", exc_info=e)
 
-    def install_mod(self, mod, force=False, is_update=False):
+    def install_mod(self, mod, force=False):
         try:
             if self.app_state.is_installing and (not force):
                 return
@@ -372,9 +370,7 @@ class ModOperationsController:
                 )
                 if selected_file is None:
                     return
-                self._install_gamebanana_mod(
-                    mod, force, is_update, selected_file=selected_file
-                )
+                self._install_gamebanana_mod(mod, selected_file=selected_file)
                 return
             self._safe_show_message("warning", "errors.mod_no_files", mod_name=mod.name)
         except Exception as e:

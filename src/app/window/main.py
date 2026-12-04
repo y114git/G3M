@@ -620,7 +620,6 @@ class AppWindow(QWidget):
             self.launch_mode_menu, self.action_button
         )
         self.app_state.is_installing = False
-        self.pending_updates = []
         self.community_button = QPushButton(tr("ui.community_button"))
         from app.dialogs import open_community_dialog
 

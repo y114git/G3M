@@ -22,7 +22,6 @@ def initialize_window_runtime(window) -> None:
     window._last_status_color = "white"
     window._last_online_count = 0
     window._install_op_id = 0
-    window.pending_updates = []
     window._mods_display_ready_emitted = False
     window._post_show_initialized = False
     window._resize_margin = 6

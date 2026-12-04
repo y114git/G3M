@@ -538,33 +538,6 @@ class UsedModsManager(QObject):
                 )
         return None
 
-    def check_used_mods_need_updates(self) -> bool:
-        return any(
-            self.mod_service.mod_has_update_available(m)
-            for mods in self.used_mods.values()
-            for m in mods
-        )
-
-    def collect_mods_needing_update(self) -> list:
-        if getattr(self.app_state, "is_installing", False):
-            return []
-        gm = self.app_state.game_mode
-        is_chapter_mode = self.app_state.current_mode == "chapter"
-        active_ids = (
-            [tab.tab_id for tab in gm.tabs]
-            if is_chapter_mode
-            else [get_chapter_id_for_game_mode(gm)]
-        )
-        mods_to_update = []
-        for cid in active_ids:
-            for mod in self.used_mods.get(cid, []):
-                if (
-                    self.mod_service.mod_has_update_available(mod)
-                    and mod not in mods_to_update
-                ):
-                    mods_to_update.append(mod)
-        return mods_to_update
-
     def get_active_mod_selections(self) -> dict[str, list[Any]]:
         gm = self.app_state.game_mode
         empty = {tab.tab_id: [] for tab in gm.tabs}

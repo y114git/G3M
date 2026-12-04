@@ -250,9 +250,6 @@ class WindowComposition:
         window.game_launch.show_pending_dialogs_requested.connect(
             window._show_pending_dialogs
         )
-        window.game_launch.pending_updates_changed.connect(
-            lambda updates: setattr(window, "pending_updates", updates)
-        )
         window.settings_service.theme_changed.connect(
             window.theme.on_theme_changed_by_service
         )

@@ -60,12 +60,10 @@ class GameLaunchController(QObject):
     window_hide_requested = pyqtSignal()
     window_restore_requested = pyqtSignal()
     full_install_checkbox_state_checked = pyqtSignal()
-    pending_updates_requested = pyqtSignal(list)
     update_geometry_requested = pyqtSignal()
     library_display_update_requested = pyqtSignal()
     search_display_update_requested = pyqtSignal()
     show_pending_dialogs_requested = pyqtSignal()
-    pending_updates_changed = pyqtSignal(list)
 
     _shut_down = False
 
@@ -435,8 +433,6 @@ class GameLaunchController(QObject):
         action_text = (
             tr("buttons.install")
             if self._is_full_install_enabled()
-            else tr("ui.update_button")
-            if self.used_mods_service.check_used_mods_need_updates()
             else self._selected_launch_label()
         )
         self.app_state.action_button_text = action_text
@@ -521,9 +517,6 @@ class GameLaunchController(QObject):
             return
         if self._is_full_install_enabled():
             self.perform_full_install()
-            return
-        if self.used_mods_service.check_used_mods_need_updates():
-            self.update_mods_in_use()
             return
         plugin_action = self._selected_plugin_launch_action()
         if plugin_action is not None:
@@ -662,17 +655,6 @@ class GameLaunchController(QObject):
             )
         self.settings_service.write_local_config()
         self.update_button_state()
-
-    def update_mods_in_use(self):
-        mods_to_update = self.used_mods_service.collect_mods_needing_update()
-        if mods_to_update:
-            self.pending_updates_changed.emit(
-                mods_to_update[1:] if len(mods_to_update) > 1 else []
-            )
-            self.app_state.operation_cancelled = False
-            self.app_state.progress_bar_visible = True
-            self.app_state.progress_bar_value = 0
-            self.mod_service.update_mod(mods_to_update[0])
 
     def open_mod_updates(self) -> None:
         """Show the profile-scoped GameBanana updater without blocking the library."""

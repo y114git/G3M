@@ -2643,7 +2643,6 @@ class TestGameLaunchController:
             current_task=None,
         )
         used_mods_service = Mock()
-        used_mods_service.check_used_mods_need_updates.return_value = False
         controller = GameLaunchController(
             app_state=app_state,
             feedback_service=Mock(),
@@ -2691,7 +2690,6 @@ class TestGameLaunchController:
             cancel_pending_launch=Mock(),
         )
         used_mods_service = Mock()
-        used_mods_service.check_used_mods_need_updates.return_value = False
         feedback_service = Mock()
         controller = GameLaunchController(
             app_state=app_state,
@@ -2740,7 +2738,6 @@ class TestGameLaunchController:
             _modpack_thread=modpack_thread,
         )
         used_mods_service = Mock()
-        used_mods_service.check_used_mods_need_updates.return_value = False
         feedback_service = Mock()
         controller = GameLaunchController(
             app_state=app_state,
@@ -2785,7 +2782,6 @@ class TestGameLaunchController:
             cancel_pending_launch=Mock(),
         )
         used_mods_service = Mock()
-        used_mods_service.check_used_mods_need_updates.return_value = False
         feedback_service = Mock()
         controller = GameLaunchController(
             app_state=app_state,
@@ -2868,7 +2864,6 @@ class TestGameLaunchController:
         )
         feedback_service = Mock()
         used_mods_service = Mock()
-        used_mods_service.check_used_mods_need_updates.return_value = False
         game_launcher = Mock()
         controller = GameLaunchController(
             app_state=app_state,
@@ -2915,7 +2910,6 @@ class TestGameLaunchController:
         )
         feedback_service = Mock()
         used_mods_service = Mock()
-        used_mods_service.check_used_mods_need_updates.return_value = False
         controller = GameLaunchController(
             app_state=app_state,
             feedback_service=feedback_service,
@@ -2968,7 +2962,6 @@ class TestGameLaunchController:
         feedback_service = Mock()
         settings_service = Mock()
         used_mods_service = Mock()
-        used_mods_service.check_used_mods_need_updates.return_value = False
         customization_service = Mock()
         controller = GameLaunchController(
             app_state=app_state,
@@ -3192,7 +3185,6 @@ def test_external_game_check_runs_off_the_ui_thread_and_reports_back(qtbot):
         action_button_enabled=True,
     )
     used_mods_service = Mock()
-    used_mods_service.check_used_mods_need_updates.return_value = False
     controller = GameLaunchController(
         app_state=app_state,
         feedback_service=Mock(),
@@ -3234,7 +3226,6 @@ def test_shutdown_stops_external_game_scans_and_ignores_late_results(qtbot):
         action_button_enabled=True,
     )
     used_mods_service = Mock()
-    used_mods_service.check_used_mods_need_updates.return_value = False
     controller = GameLaunchController(
         app_state=app_state,
         feedback_service=Mock(),
