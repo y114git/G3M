@@ -85,6 +85,8 @@ def test_failed_migration_leaves_no_partial_copy_and_is_offered_again(monkeypatc
 
         monkeypatch.setattr(bootstrap.shutil, "copytree", real_copytree)
         (g3m_root / "settings.json").write_text('{"new": 1}', encoding="utf-8")
+        (g3m_root / "profiles").mkdir()
+        (g3m_root / "profiles" / "new.json").write_text("{}", encoding="utf-8")
         bootstrap.resolve_user_data_root_with_migration()
     finally:
         set_user_data_root_override(None)
@@ -92,7 +94,7 @@ def test_failed_migration_leaves_no_partial_copy_and_is_offered_again(monkeypatc
     assert ask.call_count == 2
     assert sorted(p.name for p in g3m_root.iterdir()) == ["profiles", "settings.json"]
     assert (g3m_root / "settings.json").read_text(encoding="utf-8") == '{"new": 1}'
-    assert (g3m_root / "profiles" / "mods.json").is_file()
+    assert sorted(p.name for p in (g3m_root / "profiles").iterdir()) == ["mods.json", "new.json"]
 
 
 def test_choosing_an_unusable_folder_asks_again(monkeypatch, tmp_path):

@@ -89,6 +89,21 @@ def _use_user_data_root(path: str) -> str:
     return path
 
 
+def _move_missing_entries(source_root: str, target_root: str) -> None:
+    for entry in os.listdir(source_root):
+        source_path = os.path.join(source_root, entry)
+        target_path = os.path.join(target_root, entry)
+        if not os.path.lexists(target_path):
+            os.rename(source_path, target_path)
+        elif (
+            os.path.isdir(source_path)
+            and not os.path.islink(source_path)
+            and os.path.isdir(target_path)
+            and not os.path.islink(target_path)
+        ):
+            _move_missing_entries(source_path, target_path)
+
+
 def _migrate_legacy_root(legacy_root: str, target_root: str) -> None:
     """Copy the legacy data beside the target and move it in only once the whole copy worked."""
     parent = os.path.dirname(target_root)
@@ -100,10 +115,7 @@ def _migrate_legacy_root(legacy_root: str, target_root: str) -> None:
             os.rename(staging, target_root)
             return
         # an earlier attempt failed and the user has worked in a clean folder since: keep what is there
-        for entry in os.listdir(staging):
-            target_path = os.path.join(target_root, entry)
-            if not os.path.lexists(target_path):
-                os.rename(os.path.join(staging, entry), target_path)
+        _move_missing_entries(staging, target_root)
         with contextlib.suppress(FileNotFoundError):
             os.remove(os.path.join(target_root, _MIGRATION_PENDING_MARKER))
     finally:
