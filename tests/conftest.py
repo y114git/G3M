@@ -155,6 +155,10 @@ def cleanup_threads(request):
     _close_widgets(app)
     _pump_events(app)
     _shutdown_qt_pools()
+    # a thread that outlives its test delivers results to widgets the next test already deleted
+    from services.background_operations import background_operations
+
+    background_operations.cancel_threads(5000)
     _pump_events(app)
 
 
