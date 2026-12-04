@@ -592,3 +592,22 @@ def test_conversion_reports_tool_percent_inside_its_stages(tmp_path):
     assert values == sorted(values)
     assert values[-1] == 100
     assert any("%" in message for _value, message in reports)
+
+
+def test_icon_path_cannot_leave_the_archive(tmp_path):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    secret = tmp_path / "id_rsa"
+    secret.write_text("key", encoding="utf-8")
+
+    for icon in (str(secret), "../id_rsa"):
+        metadata = {"icon": icon}
+        PizzaOvenConversionService._copy_icon_asset(str(source), str(target), metadata)
+        assert metadata["icon"] == icon
+    assert list(target.iterdir()) == []
+
+    (source / "icon.png").write_bytes(b"png")
+    metadata = {"icon": "icon.png"}
+    PizzaOvenConversionService._copy_icon_asset(str(source), str(target), metadata)
+    assert (target / "icon.png").read_bytes() == b"png"
