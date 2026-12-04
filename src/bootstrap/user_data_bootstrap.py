@@ -25,6 +25,9 @@ from utils.path_utils import (
 
 logger = logging.getLogger(__name__)
 
+# left in the new data folder when copying the legacy data failed, so the next start offers it again
+_MIGRATION_PENDING_MARKER = ".legacy-migration-pending"
+
 
 class UserDataRootUnavailableError(RuntimeError):
     """Raised when the configured data directory cannot be used."""
@@ -86,18 +89,25 @@ def _use_user_data_root(path: str) -> str:
     return path
 
 
-def _copy_missing_entries(source_root: str, target_root: str) -> None:
-    for entry in os.listdir(source_root):
-        source_path = os.path.join(source_root, entry)
-        target_path = os.path.join(target_root, entry)
-        if os.path.exists(target_path):
-            continue
-        if os.path.islink(source_path):
-            os.symlink(os.readlink(source_path), target_path)
-        elif os.path.isdir(source_path):
-            shutil.copytree(source_path, target_path)
-        else:
-            shutil.copy2(source_path, target_path)
+def _migrate_legacy_root(legacy_root: str, target_root: str) -> None:
+    """Copy the legacy data beside the target and move it in only once the whole copy worked."""
+    parent = os.path.dirname(target_root)
+    os.makedirs(parent, exist_ok=True)
+    staging = tempfile.mkdtemp(prefix=".g3m-migration-", dir=parent)
+    try:
+        shutil.copytree(legacy_root, staging, symlinks=True, dirs_exist_ok=True)
+        if not os.path.exists(target_root):
+            os.rename(staging, target_root)
+            return
+        # an earlier attempt failed and the user has worked in a clean folder since: keep what is there
+        for entry in os.listdir(staging):
+            target_path = os.path.join(target_root, entry)
+            if not os.path.lexists(target_path):
+                os.rename(os.path.join(staging, entry), target_path)
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(target_root, _MIGRATION_PENDING_MARKER))
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def _safe_warning(title: str, message: str) -> None:
@@ -147,8 +157,15 @@ def resolve_user_data_root_with_migration(*, interactive: bool = True) -> str:
             if action == "retry":
                 continue
             if action == "choose" and selected_path:
-                _validate_selected_root(selected_path)
-                write_selected_user_data_root(g3m_root, selected_path)
+                try:
+                    _validate_selected_root(selected_path)
+                    write_selected_user_data_root(g3m_root, selected_path)
+                except (OSError, UserDataLocatorError, UserDataRootUnavailableError) as choose_error:
+                    # the folder picked instead is unusable too: say why and ask again
+                    _safe_warning(
+                        tr("data_root.unavailable_title"),
+                        tr("data_root.unavailable_message", error=str(choose_error)),
+                    )
                 continue
             if action == "default":
                 clear_selected_user_data_root(g3m_root)
@@ -157,14 +174,14 @@ def resolve_user_data_root_with_migration(*, interactive: bool = True) -> str:
                 f"G3M cannot start without an available data location: {error}"
             ) from error
 
-    if os.path.exists(g3m_root):
+    pending_marker = os.path.join(g3m_root, _MIGRATION_PENDING_MARKER)
+    if os.path.exists(g3m_root) and not os.path.exists(pending_marker):
         return _use_user_data_root(g3m_root)
 
-    if os.path.exists(legacy_root):
-        if interactive and _ask_user_data_migration_choice(legacy_root, g3m_root):
+    if os.path.exists(legacy_root) and interactive:
+        if _ask_user_data_migration_choice(legacy_root, g3m_root):
             try:
-                os.makedirs(g3m_root, exist_ok=True)
-                _copy_missing_entries(legacy_root, g3m_root)
+                _migrate_legacy_root(legacy_root, g3m_root)
             except OSError as error:
                 logger.error(
                     "Failed to copy legacy data into %s: %s",
@@ -172,6 +189,12 @@ def resolve_user_data_root_with_migration(*, interactive: bool = True) -> str:
                     error,
                     exc_info=True,
                 )
+                try:
+                    os.makedirs(g3m_root, exist_ok=True)
+                    with open(pending_marker, "w", encoding="utf-8"):
+                        pass
+                except OSError:
+                    logger.warning("Could not mark the legacy data migration for a retry", exc_info=True)
                 _safe_warning(
                     tr("startup.user_data_migration_failed_title"),
                     tr(
@@ -179,6 +202,8 @@ def resolve_user_data_root_with_migration(*, interactive: bool = True) -> str:
                         error=str(error),
                     ),
                 )
-        return _use_user_data_root(g3m_root)
+        else:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(pending_marker)
 
     return _use_user_data_root(g3m_root)

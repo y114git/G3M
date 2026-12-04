@@ -32,8 +32,8 @@ def test_user_data_migration_warning_failure_does_not_abort_bootstrap(
         lambda *_args: True,
     )
     monkeypatch.setattr(
-        user_data_bootstrap,
-        "_copy_missing_entries",
+        user_data_bootstrap.shutil,
+        "copytree",
         Mock(side_effect=OSError("copy failed")),
     )
     warning = Mock(side_effect=RuntimeError("dialog already deleted"))
@@ -43,6 +43,77 @@ def test_user_data_migration_warning_failure_does_not_abort_bootstrap(
 
     assert resolved == str(g3m_root)
     assert g3m_root.is_dir()
+    warning.assert_called_once()
+
+
+def _legacy_setup(monkeypatch, tmp_path, answer=True):
+    from bootstrap import user_data_bootstrap
+
+    legacy_root, g3m_root = tmp_path / "legacy", tmp_path / "g3m"
+    (legacy_root / "profiles").mkdir(parents=True)
+    (legacy_root / "profiles" / "mods.json").write_text("{}", encoding="utf-8")
+    (legacy_root / "settings.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(user_data_bootstrap, "get_default_user_data_root", lambda: str(g3m_root))
+    monkeypatch.setattr(user_data_bootstrap, "get_legacy_user_data_root", lambda: str(legacy_root))
+    ask = Mock(return_value=answer)
+    monkeypatch.setattr(user_data_bootstrap, "_ask_user_data_migration_choice", ask)
+    monkeypatch.setattr(user_data_bootstrap, "_safe_warning", Mock())
+    return user_data_bootstrap, g3m_root, ask
+
+
+def test_failed_migration_leaves_no_partial_copy_and_is_offered_again(monkeypatch, tmp_path):
+    bootstrap, g3m_root, ask = _legacy_setup(monkeypatch, tmp_path)
+    real_copytree = bootstrap.shutil.copytree
+    calls = []
+
+    def fail_second_file(src, dst, **kwargs):
+        calls.append(src)
+        if len(calls) == 2:
+            raise OSError("disk full")
+        return bootstrap.shutil.copy2(src, dst, **kwargs)
+
+    def failing_copytree(src, dst, *args, **kwargs):
+        if not args:  # nested calls already pass the copy function on
+            kwargs["copy_function"] = fail_second_file
+        return real_copytree(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(bootstrap.shutil, "copytree", failing_copytree)
+    try:
+        bootstrap.resolve_user_data_root_with_migration()
+        assert sorted(p.name for p in g3m_root.iterdir()) == [".legacy-migration-pending"]
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["g3m", "legacy"]
+
+        monkeypatch.setattr(bootstrap.shutil, "copytree", real_copytree)
+        (g3m_root / "settings.json").write_text('{"new": 1}', encoding="utf-8")
+        bootstrap.resolve_user_data_root_with_migration()
+    finally:
+        set_user_data_root_override(None)
+
+    assert ask.call_count == 2
+    assert sorted(p.name for p in g3m_root.iterdir()) == ["profiles", "settings.json"]
+    assert (g3m_root / "settings.json").read_text(encoding="utf-8") == '{"new": 1}'
+    assert (g3m_root / "profiles" / "mods.json").is_file()
+
+
+def test_choosing_an_unusable_folder_asks_again(monkeypatch, tmp_path):
+    from bootstrap import user_data_bootstrap
+
+    default_root = tmp_path / "default"
+    default_root.mkdir()
+    write_selected_user_data_root(str(default_root), str(tmp_path / "missing-drive"))
+    monkeypatch.setattr(user_data_bootstrap, "get_default_user_data_root", lambda: str(default_root))
+    monkeypatch.setattr(user_data_bootstrap, "get_legacy_user_data_root", lambda: str(tmp_path / "legacy"))
+    answers = iter([("choose", str(tmp_path / "also-missing")), ("default", "")])
+    monkeypatch.setattr(user_data_bootstrap, "_ask_unavailable_root_action", lambda *_args: next(answers))
+    warning = Mock()
+    monkeypatch.setattr(user_data_bootstrap, "_safe_warning", warning)
+
+    try:
+        resolved = user_data_bootstrap.resolve_user_data_root_with_migration(interactive=True)
+    finally:
+        set_user_data_root_override(None)
+
+    assert resolved == str(default_root)
     warning.assert_called_once()
 
 
