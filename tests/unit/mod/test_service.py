@@ -49,7 +49,6 @@ def test_operation_mods_are_visible_in_the_sections_targeted_by_operations():
     assert local_mod.sections == frozenset({"deltarune_2"})
     assert manager.mod_has_files_for_chapter(local_mod, "deltarune_2")
     assert not manager.mod_has_files_for_chapter(local_mod, "deltarune_3")
-    assert manager.get_mod_status(local_mod, "deltarune_2") == "ready"
 
 
 def test_create_mod_object_refreshes_the_existing_local_operation_model():
@@ -198,7 +197,8 @@ def test_delete_refuses_a_folder_that_holds_another_mod(app_state, feedback_serv
     other = _installed(app_state, "other_mod")
     manager = ModManager(app_state, feedback_service)
 
-    manager.delete_mod_files(SimpleNamespace(id="gone_mod", name="Gone", folder_path=other))
+    with pytest.raises(OSError, match="not the folder of mod gone_mod"):
+        manager.delete_mod_files(SimpleNamespace(id="gone_mod", name="Gone", folder_path=other))
 
     assert os.path.isdir(other)
 

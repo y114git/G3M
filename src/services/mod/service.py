@@ -693,13 +693,20 @@ class ModManager(QObject):
                 )
                 return
             # names and ids are never joined onto the mods folder: they can be "..", or name another mod
+            refused = ""
             for path, label in (
                 (folder_path, "folder_path"),
                 (self.get_mod_folder_path(mod_id), "get_mod_folder_path"),
             ):
-                if self._is_own_mod_folder(path, mod_id) and self._try_delete_folder(path, label):
+                if not self._is_own_mod_folder(path, mod_id):
+                    refused = refused or (path if path and os.path.isdir(path) else "")
+                    continue
+                if self._try_delete_folder(path, label):
                     self._forget_deleted_mod(mod_id)
                     return
+            if refused:
+                # the folder is there but holds something else: an uninstall must not look finished
+                raise OSError(f"{refused} is not the folder of mod {mod_id}, nothing was deleted")
             mod_info = self._get_mods_cache().get(mod_id)
             if mod_info and not os.path.exists(mod_info.folder_path):
                 self._forget_deleted_mod(mod_id)
@@ -710,23 +717,6 @@ class ModManager(QObject):
         except Exception as e:
             logger.error(f"delete_mod_files: cleanup failed: {e}", exc_info=True)
             raise
-
-    def get_mod_status(self, mod: mod_models.AnyModInfo, chapter_id: str) -> str:
-        if mod.is_gamebanana_mod():
-            return "ready"
-        cache = self._get_mods_cache()
-        mod_id = get_mod_id(mod)
-        if not mod_id:
-            return "install"
-        mod_info = cache.get(mod_id)
-        if not mod_info:
-            return "install"
-        config_data = mod_info.config_data
-        return (
-            "ready"
-            if config_has_files_for_section(config_data, chapter_id)
-            else "install"
-        )
 
     def is_mod_installed(self, mod_id: str) -> bool:
         with self._cache_lock:
@@ -934,10 +924,9 @@ class ModManager(QObject):
         with self.app_state._mods_metadata_lock:
             loaded_metadata = self._read_metadata_for_update()
         mods_metadata = loaded_metadata if loaded_metadata is not None else {}
-        metadata_updated = False
+        generated: dict[str, dict] = {}
 
         def _append_from_config(config_data: dict, folder_name: str) -> None:
-            nonlocal metadata_updated
             if not config_data:
                 return
             mod_id = config_data.get("id")
@@ -945,13 +934,10 @@ class ModManager(QObject):
                 return
             mod_meta = mods_metadata.get(mod_id)
             if not mod_meta:
-                is_gamebanana = is_gamebanana_id(mod_id)
-                mods_metadata[mod_id] = {
+                mod_meta = mods_metadata[mod_id] = generated[mod_id] = {
                     "added_date": time.strftime("%Y-%m-%d %H:%M:%S"),
-                    "is_gamebanana": is_gamebanana,
+                    "is_gamebanana": is_gamebanana_id(mod_id),
                 }
-                metadata_updated = True
-                mod_meta = mods_metadata[mod_id]
             mod_folder_path = (
                 os.path.join(self.app_state.mods_dir, folder_name)
                 if folder_name
@@ -997,12 +983,13 @@ class ModManager(QObject):
                     )
         # entries of mods whose folder is gone stay: uninstall forgets its own, and a config
         # that failed to load must not cost the mod its playtime and dates
-        if metadata_updated and loaded_metadata is not None:
+        if generated and loaded_metadata is not None:
             with self.app_state._mods_metadata_lock:
                 current = self._read_metadata_for_update()
                 if current is not None:
-                    for mod_id, entry in mods_metadata.items():
-                        current.setdefault(mod_id, entry)
+                    for mod_id, entry in generated.items():
+                        if not current.get(mod_id):
+                            current[mod_id] = entry
                     self._write_metadata(current)
         return installed_mods
 
