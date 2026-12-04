@@ -78,6 +78,7 @@ def _move_tree_safely(src_root: str, dst_root: str) -> None:
 def _cleanup_extracted_archive(target_dir: str, is_game_installation: bool = False):
     if not is_game_installation:
         return
+    target_dir = os.path.abspath(target_dir)
     single = unwrap_single_directory_chain(target_dir)
     if os.path.normcase(os.path.normpath(single)) != os.path.normcase(
         os.path.normpath(target_dir)
