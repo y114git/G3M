@@ -398,11 +398,12 @@ class ModManager(QObject):
                             logger.debug(
                                 f"load_local_mods: Failed to load downloads from API for mod {mod_id_attr}: {e}"
                             )
-            metadata = self._read_metadata()
-            if "mod_files_to_cleanup" in metadata or "mod_dirs_to_cleanup" in metadata:
-                metadata.pop("mod_files_to_cleanup", None)
-                metadata.pop("mod_dirs_to_cleanup", None)
-                self._write_metadata(metadata)
+            with self.app_state._mods_metadata_lock:
+                metadata = self._read_metadata_for_update()
+                if metadata and ("mod_files_to_cleanup" in metadata or "mod_dirs_to_cleanup" in metadata):
+                    metadata.pop("mod_files_to_cleanup", None)
+                    metadata.pop("mod_dirs_to_cleanup", None)
+                    self._write_metadata(metadata)
             self.cleanup_stale_used_mods()
             return True
         except Exception as e:
@@ -572,15 +573,7 @@ class ModManager(QObject):
                 )
             raise error from e
 
-    def update_mod(self, mod_data):
-        if self.app_state.is_installing:
-            return
-        parent = self.parent()
-        mod_ops = getattr(parent, "mod_ops", None) if parent else None
-        if mod_ops:
-            mod_ops.install_mod(mod_data, force=True, is_update=True)
-
-    def _try_delete_folder(self, folder_path: str, label: str) -> bool:
+    def _try_delete_folder(self, folder_path: str | None, label: str) -> bool:
         from utils.file_utils import safe_rmtree
 
         if not folder_path or not os.path.exists(folder_path):
@@ -638,43 +631,26 @@ class ModManager(QObject):
                 mod for mod in self.app_state.filtered_mods if keep_mod(mod)
             ]
 
-        metadata = self._read_metadata()
-        if mod_id in metadata:
-            del metadata[mod_id]
-            self._write_metadata(metadata)
+        with self.app_state._mods_metadata_lock:
+            metadata = self._read_metadata_for_update()
+            if metadata and mod_id in metadata:
+                del metadata[mod_id]
+                self._write_metadata(metadata)
 
-    def _resolve_mod_info_from_cache(
-        self, cache: dict[str, ModFolderInfo], mod_id: str, mod_name: str | None
-    ) -> ModFolderInfo | None:
-        """Find mod info in cache by id, then by name variants."""
-        mod_info = cache.get(mod_id)
-        if mod_info:
-            return mod_info
-        logger.warning(
-            f"delete_mod_files: Mod with id {mod_id} not found in cache. Cache has {len(cache)} entries."
-        )
-        if not mod_name:
-            return None
-        with self._cache_lock:
-            mapped_mod_id = self._mods_by_name.get(mod_name.lower())
-            if mapped_mod_id and mapped_mod_id in cache:
-                logger.info(
-                    f"delete_mod_files: Found mod by name mapping: {mod_name} -> {mapped_mod_id}"
-                )
-                return cache[mapped_mod_id]
-        for cached_mod_id, cached_info in cache.items():
-            if cached_info.folder_name == mod_name:
-                logger.info(
-                    f"delete_mod_files: Found mod by folder name: {mod_name}, id: {cached_mod_id}"
-                )
-                return cached_info
-        for cached_mod_id, cached_info in cache.items():
-            if cached_info.config_data.get("name", "") == mod_name:
-                logger.info(
-                    f"delete_mod_files: Found mod by config name: {mod_name}, id: {cached_mod_id}"
-                )
-                return cached_info
-        return None
+    def _is_own_mod_folder(self, folder_path: str | None, mod_id: str) -> bool:
+        """True only for a direct child of the mods folder whose config carries this mod's id."""
+        if not folder_path or not mod_id or not os.path.isdir(folder_path):
+            return False
+        mods_root = os.path.normcase(os.path.realpath(self.app_state.mods_dir))
+        real = os.path.realpath(folder_path)
+        if os.path.normcase(os.path.dirname(real)) != mods_root:
+            logger.warning("delete_mod_files: refusing folder outside the mods folder: %s", folder_path)
+            return False
+        try:
+            return load_mod_config(os.path.join(real, MOD_CONFIG_FILENAME)).get("id") == mod_id
+        except Exception:
+            logger.warning("delete_mod_files: no readable config with id %s in %s", mod_id, folder_path)
+            return False
 
     def _installed_mod_ids_at(self, folder_path: str | None) -> list[str]:
         if not folder_path:
@@ -711,49 +687,23 @@ class ModManager(QObject):
             logger.info(
                 f"delete_mod_files: id = {mod_id}, mod_name={mod_name}, folder_path={folder_path}, type={type(mod_data)}"
             )
-            candidate_paths = [
-                (folder_path, "folder_path"),
-                (
-                    self.get_mod_folder_path(mod_id) if mod_id else None,
-                    "get_mod_folder_path",
-                ),
-                (
-                    os.path.join(self.app_state.mods_dir, mod_name)
-                    if mod_name
-                    else None,
-                    "mod_name",
-                ),
-            ]
-            for path, label in candidate_paths:
-                if self._try_delete_folder(path, label):
-                    if mod_id:
-                        self._forget_deleted_mod(mod_id)
-                    return
             if not mod_id:
                 logger.error(
-                    "delete_mod_files: Cannot determine id or folder_path for mod_data"
+                    "delete_mod_files: Cannot determine id for mod_data"
                 )
                 return
-            cache = self._get_mods_cache()
-            mod_info = self._resolve_mod_info_from_cache(cache, mod_id, mod_name)
-            if mod_info:
-                deleted = self._try_delete_folder(mod_info.folder_path, "cache_info")
-                if deleted or not os.path.exists(mod_info.folder_path):
+            # names and ids are never joined onto the mods folder: they can be "..", or name another mod
+            for path, label in (
+                (folder_path, "folder_path"),
+                (self.get_mod_folder_path(mod_id), "get_mod_folder_path"),
+            ):
+                if self._is_own_mod_folder(path, mod_id) and self._try_delete_folder(path, label):
                     self._forget_deleted_mod(mod_id)
                     return
-            last_resort_paths = [
-                (os.path.join(self.app_state.mods_dir, mod_id), "id_as_folder"),
-                (
-                    os.path.join(self.app_state.mods_dir, mod_name)
-                    if mod_name
-                    else None,
-                    "mod_name_last_resort",
-                ),
-            ]
-            for path, label in last_resort_paths:
-                if self._try_delete_folder(path, label):
-                    self._forget_deleted_mod(mod_id)
-                    return
+            mod_info = self._get_mods_cache().get(mod_id)
+            if mod_info and not os.path.exists(mod_info.folder_path):
+                self._forget_deleted_mod(mod_id)
+                return
             logger.error(
                 f"delete_mod_files: Cannot delete mod - not found in cache and folder paths do not exist. id = {mod_id}, mod_name={mod_name or 'None'}"
             )
@@ -777,24 +727,6 @@ class ModManager(QObject):
             if config_has_files_for_section(config_data, chapter_id)
             else "install"
         )
-
-    def mod_has_update_available(self, mod_data) -> bool:
-        try:
-            from models.game_modes import get_game
-
-            game_id = getattr(mod_data, "game", "deltarune")
-            gm = get_game(game_id)
-            tab_ids = [t.tab_id for t in gm.tabs] if gm else [game_id]
-            for chapter_id in tab_ids:
-                if (
-                    self.mod_has_files_for_chapter(mod_data, chapter_id)
-                    and self.get_mod_status(mod_data, chapter_id) == "update"
-                ):
-                    return True
-            return False
-        except Exception as e:
-            logger.warning(f"mod_has_update_available: exception: {e}", exc_info=True)
-            return False
 
     def is_mod_installed(self, mod_id: str) -> bool:
         with self._cache_lock:
@@ -838,6 +770,28 @@ class ModManager(QObject):
                 logger.warning(f"_read_metadata: failed: {e}", exc_info=True)
                 return {}
 
+    def _read_metadata_for_update(self) -> dict | None:
+        """Metadata to modify and write back, or None when the file exists but cannot be read now.
+
+        load_json answers {} for a locked file, and saving that would wipe every mod's metadata.
+        Call with _mods_metadata_lock held.
+        """
+        path = self.app_state.mods_metadata_path
+        if not os.path.exists(path):
+            return {}
+        try:
+            with open(path, encoding="utf-8") as handle:
+                metadata = json.load(handle)
+        except json.JSONDecodeError:
+            metadata = load_json(path)  # backs the corrupt file up
+        except Exception as e:
+            logger.warning(f"Mod metadata is unreadable, leaving it untouched: {e}")
+            return None
+        if not isinstance(metadata, dict):
+            logger.warning("Mod metadata is not an object, leaving it untouched")
+            return None
+        return metadata
+
     def _write_metadata(self, data: dict):
         with self.app_state._mods_metadata_lock:
             try:
@@ -857,20 +811,8 @@ class ModManager(QObject):
         if not mod_ids or hours <= 0:
             return
         with self.app_state._mods_metadata_lock:
-            if not os.path.exists(self.app_state.mods_metadata_path):
-                metadata = {}
-            else:
-                try:
-                    # load_json answers {} for a locked file, and saving that would wipe every mod's metadata
-                    with open(self.app_state.mods_metadata_path, encoding="utf-8") as handle:
-                        metadata = json.load(handle)
-                except json.JSONDecodeError:
-                    metadata = load_json(self.app_state.mods_metadata_path)  # backs the corrupt file up
-                except Exception as e:
-                    logger.warning(f"add_playtime_hours: failed to read metadata: {e}")
-                    return
-            if not isinstance(metadata, dict):
-                logger.warning("add_playtime_hours: metadata is not an object")
+            metadata = self._read_metadata_for_update()
+            if metadata is None:
                 return
             changed = False
             for mod_id in mod_ids:
@@ -989,10 +931,10 @@ class ModManager(QObject):
         with self._cache_lock:
             if self._mods_cache_valid and self._mods_cache:
                 cache_snapshot = dict(self._mods_cache)
-        mods_metadata = self._read_metadata()
+        with self.app_state._mods_metadata_lock:
+            loaded_metadata = self._read_metadata_for_update()
+        mods_metadata = loaded_metadata if loaded_metadata is not None else {}
         metadata_updated = False
-        found_mod_ids: set[str] = set()
-        config_read_errors = False
 
         def _append_from_config(config_data: dict, folder_name: str) -> None:
             nonlocal metadata_updated
@@ -1001,7 +943,6 @@ class ModManager(QObject):
             mod_id = config_data.get("id")
             if not mod_id:
                 return
-            found_mod_ids.add(mod_id)
             mod_meta = mods_metadata.get(mod_id)
             if not mod_meta:
                 is_gamebanana = is_gamebanana_id(mod_id)
@@ -1035,7 +976,6 @@ class ModManager(QObject):
                     folder_name = info.folder_name
                     _append_from_config(config_data, folder_name)
                 except Exception as e:
-                    config_read_errors = True
                     config_mod_id = config_data.get("id", "") or cached_mod_id
                     logger.warning(
                         f"Failed to build installed mod from cache for id {config_mod_id}: {e}",
@@ -1046,7 +986,6 @@ class ModManager(QObject):
                 try:
                     _append_from_config(config_data, folder_name)
                 except Exception as e:
-                    config_read_errors = True
                     config_mod_id = (
                         config_data.get("id", "")
                         if config_data
@@ -1056,18 +995,22 @@ class ModManager(QObject):
                         f"Failed to build installed mod from config for id {config_mod_id}: {e}",
                         exc_info=True,
                     )
-        if not config_read_errors:
-            orphaned_mod_ids = set(mods_metadata.keys()) - found_mod_ids
-            if orphaned_mod_ids:
-                for mod_id in list(orphaned_mod_ids):
-                    del mods_metadata[mod_id]
-                metadata_updated = True
-        if metadata_updated:
-            self._write_metadata(mods_metadata)
+        # entries of mods whose folder is gone stay: uninstall forgets its own, and a config
+        # that failed to load must not cost the mod its playtime and dates
+        if metadata_updated and loaded_metadata is not None:
+            with self.app_state._mods_metadata_lock:
+                current = self._read_metadata_for_update()
+                if current is not None:
+                    for mod_id, entry in mods_metadata.items():
+                        current.setdefault(mod_id, entry)
+                    self._write_metadata(current)
         return installed_mods
 
     def migrate_metadata_from_local_configs(self) -> bool:
-        mods_metadata = self._read_metadata()
+        with self.app_state._mods_metadata_lock:
+            mods_metadata = self._read_metadata_for_update()
+        if mods_metadata is None:
+            return False
         updated = False
         for folder_name, _folder_path, config_path, config_data in self._iter_mod_configs():
             try:

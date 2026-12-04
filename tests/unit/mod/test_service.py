@@ -1,6 +1,7 @@
 """Unit tests for strict installed-mod state."""
 
 import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +11,13 @@ from models.mod_models import BrowserModInfo, LocalModInfo
 from services.mod.service import ModManager
 from utils.file_utils import load_json, save_json
 from utils.mod.config import MOD_CONFIG_VERSION
+
+
+def _installed(app_state, mod_id, folder_name=None):
+    folder = os.path.join(app_state.mods_dir, folder_name or mod_id)
+    os.makedirs(folder)
+    save_json(os.path.join(folder, "mod_config.json"), _config(mod_id))
+    return folder
 
 
 def _config(mod_id="local_operation", target="${game_path}/chapter2_windows/data.win"):
@@ -164,8 +172,7 @@ def test_record_playtime_keeps_metadata_when_the_file_is_locked(app_state, monke
 
 
 def test_uninstall_reports_a_folder_that_could_not_be_removed(app_state, feedback_service, monkeypatch, tmp_path):
-    folder = tmp_path / "stuck_mod"
-    folder.mkdir()
+    folder = Path(_installed(app_state, "stuck_mod"))
     manager = ModManager(app_state, feedback_service)
     monkeypatch.setattr("utils.file_utils.safe_rmtree", lambda *_args, **_kwargs: False)
     monkeypatch.setattr(feedback_service, "show_message", lambda *_args: None)
@@ -174,3 +181,63 @@ def test_uninstall_reports_a_folder_that_could_not_be_removed(app_state, feedbac
         manager.uninstall_mod(SimpleNamespace(id="stuck_mod", name="Stuck", folder_path=str(folder)))
 
     assert folder.exists()
+
+
+def test_delete_never_falls_back_to_a_path_built_from_the_mod_name(app_state, feedback_service):
+    other = _installed(app_state, "other_mod", folder_name="Shared")
+    manager = ModManager(app_state, feedback_service)
+
+    for name in ("Shared", "..", "."):
+        manager.delete_mod_files(SimpleNamespace(id="gone_mod", name=name, folder_path=""))
+
+    assert os.path.isdir(other)
+    assert os.path.isdir(app_state.mods_dir)
+
+
+def test_delete_refuses_a_folder_that_holds_another_mod(app_state, feedback_service):
+    other = _installed(app_state, "other_mod")
+    manager = ModManager(app_state, feedback_service)
+
+    manager.delete_mod_files(SimpleNamespace(id="gone_mod", name="Gone", folder_path=other))
+
+    assert os.path.isdir(other)
+
+
+def test_delete_removes_the_mods_own_folder(app_state, feedback_service):
+    folder = _installed(app_state, "own_mod", folder_name="Own Folder")
+    manager = ModManager(app_state, feedback_service)
+
+    manager.delete_mod_files(SimpleNamespace(id="own_mod", name="Own", folder_path=folder))
+
+    assert not os.path.exists(folder)
+
+
+def test_unreadable_metadata_is_never_written_back(app_state, feedback_service, monkeypatch):
+    _installed(app_state, "new_mod")
+    save_json(app_state.mods_metadata_path, {"kept": {"playtime_hours": 3}})
+    manager = ModManager(app_state, feedback_service)
+    real_open = open
+
+    def locked_open(path, *args, **kwargs):
+        if os.fspath(path) == app_state.mods_metadata_path and "w" not in (args[0] if args else kwargs.get("mode", "r")):
+            raise PermissionError(13, "locked", path)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", locked_open)
+    manager.get_installed_mods_list()
+    manager.add_playtime_hours(["kept"], 1.0)
+    monkeypatch.undo()
+
+    assert load_json(app_state.mods_metadata_path) == {"kept": {"playtime_hours": 3}}
+
+
+def test_listing_keeps_metadata_of_mods_whose_config_failed_to_load(app_state, feedback_service):
+    folder = _installed(app_state, "broken_mod")
+    with open(os.path.join(folder, "mod_config.json"), "w", encoding="utf-8") as file:
+        file.write("{")
+    save_json(app_state.mods_metadata_path, {"broken_mod": {"playtime_hours": 5}})
+    manager = ModManager(app_state, feedback_service)
+
+    manager.get_installed_mods_list()
+
+    assert load_json(app_state.mods_metadata_path)["broken_mod"] == {"playtime_hours": 5}
