@@ -1,3 +1,14 @@
+### Version 3.4.7 — 04.12.26
+
+- Modding tools run on the new G3MTool and G3MLib: big data files open faster and take much less memory, and patches that delete resources used by other deleted resources apply.
+- Discord status has a **Download G3M** button and updates only when something changes.
+- **DR Save Manager** follows the current save layout (flags, story sections, chapter data), keeps collection progress and file select summaries, and saves large values with every digit.
+- **Custom Saves Folders** keeps its backups when restoring the game files fails.
+- Downloads start faster and fail clearly when a file arrives short or is cancelled, instead of leaving a broken file.
+- Fixed G3M closing silently at startup on some systems, and the window lagging while it looks for a game started outside G3M.
+- Uninstalling a mod deletes only that mod's own folder, and moving your data from an old G3M folder finishes the full copy first and offers itself again if it failed.
+- Cell editors in **Manual installation** and the save editor stay inside their rows, also with Linux fonts.
+
 ### Version 3.4.6 — 26.11.26
 
 - Added the **Open in G3MStudio** button next to data files in Modding tools. It opens the file in G3MStudio, and a short message explains what to do when G3MStudio is missing.

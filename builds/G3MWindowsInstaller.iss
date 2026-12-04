@@ -1,5 +1,5 @@
 #define AppName        "G3M"
-#define AppVersion     "3.4.6"
+#define AppVersion     "3.4.7"
 #define AppExeName     "G3M.exe"
 #define AppIcon        "assets\\icons\\icon.ico"
 #define AppSmallIcon   "assets\\SmallIcon.bmp"
