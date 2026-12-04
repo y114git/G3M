@@ -629,3 +629,10 @@ def test_a_summary_written_twice_by_the_game_is_replaced_once(tmp_path):
     save_utils.write_summaries(str(ini), {"G_2_0": ['[G_2_0]\r\n', 'Room="new"\r\n'], "G_2_1": None})
 
     assert ini.read_bytes() == b'[G_2_0]\r\nRoom="new"\r\n[URA]\r\n2_0="1"\r\n'
+
+
+def test_large_save_values_keep_every_digit():
+    module = _editor_module()
+
+    for value in (1234567, 98765432.25, 1e20):
+        assert module._parse_number(module._serialize_number(value)) == value

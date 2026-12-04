@@ -63,8 +63,7 @@ def _serialize_number(value) -> str:
         value = int(value)
     if isinstance(value, float) and value.is_integer():
         value = int(value)
-    if isinstance(value, (int, float)) and abs(float(value)) >= 1e6:
-        return f"{float(value):.0e}".replace("e+", "e+0")
+    # str() keeps every digit; the game reads both plain and exponent forms back
     return str(value)
 
 
