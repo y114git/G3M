@@ -1913,23 +1913,35 @@ class CustomSavesFoldersPlugin:
             return True, ""
         except InterruptedError:
             logger.info("CustomSavesFoldersPlugin: apply cancelled, restoring backups")
-            try:
-                backup_manager.restore_backups(game_id)
-            finally:
-                backup_manager.clear_backup_dir()
-                shutil.rmtree(work_dir, ignore_errors=True)
+            if not self._roll_back_apply(backup_manager, game_id, work_dir):
+                return False, self._tr()("errors.restore_incomplete")
             return False, "cancelled"
         except Exception as error:
             logger.error(
                 "CustomSavesFoldersPlugin: failed to apply custom save folder",
                 exc_info=True,
             )
-            try:
-                backup_manager.restore_backups(game_id)
-            finally:
-                backup_manager.clear_backup_dir()
-                shutil.rmtree(work_dir, ignore_errors=True)
+            if not self._roll_back_apply(backup_manager, game_id, work_dir):
+                return False, self._tr()("errors.restore_incomplete")
             return False, str(error)
+
+    @staticmethod
+    def _roll_back_apply(backup_manager, game_id: str, work_dir: str) -> bool:
+        """Put the original game files back; their backups stay on disk unless that worked."""
+        try:
+            restored = bool(backup_manager.restore_backups(game_id))
+        except Exception:
+            logger.error("CustomSavesFoldersPlugin: restoring backups failed", exc_info=True)
+            restored = False
+        shutil.rmtree(work_dir, ignore_errors=True)
+        if restored:
+            backup_manager.clear_backup_dir()
+        else:
+            logger.error(
+                "CustomSavesFoldersPlugin: original game files were not restored, backups kept in %s",
+                backup_manager.backup_dir,
+            )
+        return restored
 
     def on_after_mod_apply_before_launch(self, context, *_args):
         game_mode = getattr(context.app_state, "game_mode", None)

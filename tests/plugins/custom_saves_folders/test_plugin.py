@@ -622,3 +622,16 @@ def test_nothing_applies_when_no_matching_enabled_rule_or_folder_exists():
     folder = state.resolve_launch_folder("deltarune", "Default", selections={"slot": {"id": "mod_a"}})
 
     assert folder is None
+
+
+def test_failed_rollback_keeps_the_backups(tmp_path):
+    module = _module()
+    manager = Mock(backup_dir=str(tmp_path / "backup"))
+    manager.restore_backups.return_value = False
+
+    assert module.CustomSavesFoldersPlugin._roll_back_apply(manager, "deltarune", str(tmp_path / "work")) is False
+    manager.clear_backup_dir.assert_not_called()
+
+    manager.restore_backups.return_value = True
+    assert module.CustomSavesFoldersPlugin._roll_back_apply(manager, "deltarune", str(tmp_path / "work")) is True
+    manager.clear_backup_dir.assert_called_once_with()
