@@ -81,3 +81,18 @@ def test_extract_archive_content_root_rejects_links(tmp_path):
         extract_archive_content_root(str(archive), str(target))
 
     assert not (target / "link").exists()
+
+
+def test_unwrapping_keeps_an_inner_folder_named_like_its_wrapper(tmp_path):
+    from utils.archive_utils import _cleanup_extracted_archive
+
+    inner = tmp_path / "Game" / "Game"
+    inner.mkdir(parents=True)
+    (inner / "data.win").write_text("game", encoding="utf-8")
+    (tmp_path / "Game" / "readme.txt").write_text("hi", encoding="utf-8")
+
+    _cleanup_extracted_archive(str(tmp_path), is_game_installation=True)
+
+    assert (tmp_path / "Game" / "data.win").read_text(encoding="utf-8") == "game"
+    assert (tmp_path / "readme.txt").read_text(encoding="utf-8") == "hi"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["Game", "readme.txt"]

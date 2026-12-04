@@ -12,7 +12,6 @@ from urllib.parse import unquote, urlparse
 
 from utils.file_utils import (
     safe_move,
-    safe_remove,
     safe_rmtree,
 )
 from utils.mod.archive import (
@@ -79,26 +78,24 @@ def _move_tree_safely(src_root: str, dst_root: str) -> None:
 def _cleanup_extracted_archive(target_dir: str, is_game_installation: bool = False):
     if not is_game_installation:
         return
-    try:
-        single = unwrap_single_directory_chain(target_dir)
-        if os.path.normcase(os.path.normpath(single)) != os.path.normcase(
+    single = unwrap_single_directory_chain(target_dir)
+    if os.path.normcase(os.path.normpath(single)) != os.path.normcase(
+        os.path.normpath(target_dir)
+    ):
+        # an inner item can share a wrapper's name, so the wrappers go before anything moves out
+        staging = tempfile.mkdtemp(prefix=".unwrap-", dir=target_dir)
+        os.rmdir(staging)
+        os.rename(single, staging)
+        current = os.path.dirname(single)
+        while os.path.normcase(os.path.normpath(current)) != os.path.normcase(
             os.path.normpath(target_dir)
         ):
-            for item in os.listdir(single):
-                dst = os.path.join(target_dir, item)
-                if os.path.exists(dst):
-                    (safe_rmtree if os.path.isdir(dst) else safe_remove)(dst)
-                safe_move(os.path.join(single, item), dst)
-            current = single
-            while os.path.normcase(os.path.normpath(current)) != os.path.normcase(
-                os.path.normpath(target_dir)
-            ):
-                parent = os.path.dirname(current)
-                with contextlib.suppress(OSError):
-                    os.rmdir(current)
-                current = parent
-    except Exception as e:
-        logger.warning(f"Failed to handle nested folder: {e}")
+            os.rmdir(current)
+            current = os.path.dirname(current)
+        for item in os.listdir(staging):
+            if not safe_move(os.path.join(staging, item), os.path.join(target_dir, item)):
+                raise OSError(f"could not move {item} out of the archive's top folder")
+        os.rmdir(staging)
     pattern = re.compile(r"^chapter\d+_(windows|mac)$", re.I)
     for root, dirs, files in os.walk(target_dir, topdown=False):
         del files
