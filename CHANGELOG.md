@@ -1,4 +1,4 @@
-### Version 3.4.7 — 04.12.26
+### Version 3.4.7 — 05.12.26
 
 - Modding tools run on the new G3MTool and G3MLib: big data files open faster and take much less memory, and patches that delete resources used by other deleted resources apply.
 - Discord status has a **Download G3M** button and updates only when something changes.
