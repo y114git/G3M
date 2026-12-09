@@ -179,6 +179,8 @@ class ModOperationsController:
             "category": getattr(mod, "gamebanana_category", None),
             "game": getattr(mod, "game", "deltarune"),
         }
+        if selected_file:
+            metadata["file_version"] = selected_file.get("version") or selected_file.get("_sVersion") or ""
         display_name = get_mod_name(mod, file_name or f"GameBanana mod {mod_id}")
         self.app.downloads_manager.enqueue_with_feedback(
             self.feedback_service,

@@ -181,55 +181,7 @@ class TestGameBananaAPI:
         assert result["canonical_key"] == "gb_mod_123_19"
         assert result["metadata"]["version"] == "V19"
 
-    def test_resolve_mod_updates_offers_only_the_latest_version_files(self):
-        from adapters.gamebanana_adapter import GameBananaAPI
-
-        api = GameBananaAPI()
-        api.get_supported_files_for_mod = Mock(return_value={"supported_files": []})
-        api.get_mod_profile_page = Mock(
-            return_value={
-                "_aFiles": [
-                    {"_idRow": 1, "_sFile": "old.zip", "_sVersion": "1.0.0"},
-                    {"_idRow": 2, "_sFile": "windows.zip", "_sVersion": "1.0.1"},
-                    {"_idRow": 3, "_sFile": "linux.zip", "_sVersion": "1.0.1"},
-                ]
-            }
-        )
-
-        results = api.resolve_mod_update_downloads("gb_mod_123", "deltarune")
-
-        assert [result["metadata"]["gb_file_id"] for result in results] == [2, 3]
-        assert {result["metadata"]["version"] for result in results} == {"1.0.1"}
-
-    def test_resolve_mod_updates_normalizes_equivalent_versions(self):
-        from adapters.gamebanana_adapter import GameBananaAPI
-
-        api = GameBananaAPI()
-        api.get_supported_files_for_mod = Mock(return_value={"supported_files": []})
-        api.get_mod_profile_page = Mock(
-            return_value={
-                "_aFiles": [
-                    {
-                        "_idRow": 1,
-                        "_sFile": "old.zip",
-                        "_sVersion": "1.0.0",
-                        "_tsDateAdded": 10,
-                    },
-                    {
-                        "_idRow": 2,
-                        "_sFile": "replacement.zip",
-                        "_sVersion": "1.0",
-                        "_tsDateAdded": 20,
-                    },
-                ]
-            }
-        )
-
-        results = api.resolve_mod_update_downloads("gb_mod_123", "deltarune")
-
-        assert [result["metadata"]["gb_file_id"] for result in results] == [2, 1]
-
-    def test_resolve_mod_updates_includes_newer_unversioned_file(self):
+    def test_resolve_mod_updates_lists_every_available_file_newest_first(self):
         from adapters.gamebanana_adapter import GameBananaAPI
 
         api = GameBananaAPI()
@@ -238,17 +190,10 @@ class TestGameBananaAPI:
             return_value={
                 "_sVersion": "1.0.0",
                 "_aFiles": [
-                    {
-                        "_idRow": 1,
-                        "_sFile": "old.zip",
-                        "_sVersion": "1.0.0",
-                        "_tsDateAdded": 10,
-                    },
-                    {
-                        "_idRow": 2,
-                        "_sFile": "replacement.zip",
-                        "_tsDateAdded": 20,
-                    },
+                    {"_idRow": 1, "_sFile": "old.zip", "_sVersion": "1.0.0", "_tsDateAdded": 10},
+                    {"_idRow": 2, "_sFile": "replacement.zip", "_tsDateAdded": 20},
+                    {"_idRow": 3, "_sFile": "gone.zip", "_tsDateAdded": 30, "_bIsArchived": True},
+                    {"_idRow": 4, "_sFile": "empty.zip", "_tsDateAdded": 40, "_bHasContents": False},
                 ],
             }
         )
@@ -256,6 +201,9 @@ class TestGameBananaAPI:
         results = api.resolve_mod_update_downloads("gb_mod_123", "deltarune")
 
         assert [result["metadata"]["gb_file_id"] for result in results] == [2, 1]
+        assert [result["metadata"]["file_version"] for result in results] == ["", "1.0.0"]
+        # the page version still names an unversioned file in the update list
+        assert results[0]["metadata"]["version"] == "1.0.0"
 
     def test_resolve_dependency_falls_back_to_newest_available_file(self):
         from adapters.gamebanana_adapter import GameBananaAPI

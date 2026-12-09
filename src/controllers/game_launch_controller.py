@@ -3,6 +3,7 @@
 import contextlib
 import logging
 import os
+import time
 import uuid
 from collections.abc import Callable
 from typing import Any, cast
@@ -791,8 +792,16 @@ class GameLaunchController(QObject):
                     getattr(self.app_state, "mods_dir", "") or ""
                 ),
             }
-            if stored.get("gamebanana_file_timestamp") is not None:
-                candidate["file_timestamp"] = stored["gamebanana_file_timestamp"]
+            for key in ("file_timestamp", "file_version", "file_name"):
+                if f"gamebanana_{key}" in stored:
+                    candidate[key] = stored[f"gamebanana_{key}"]
+            installed_at = stored.get("gamebanana_installed_at")
+            if installed_at is None:
+                # mods installed by an older G3M: the first time G3M saw them
+                with contextlib.suppress(TypeError, ValueError, OverflowError):
+                    installed_at = int(time.mktime(time.strptime(str(stored.get("added_date")), "%Y-%m-%d %H:%M:%S")))
+            if installed_at is not None:
+                candidate["installed_at"] = installed_at
             candidates.append(candidate)
         return candidates
 
@@ -832,7 +841,7 @@ class GameLaunchController(QObject):
             updates = [
                 item
                 for item in updates
-                if len(item.get("resolutions", ())) <= 1
+                if len(item.get("resolutions", ())) <= 1 and not item.get("ambiguous")
             ]
             if updates:
                 self._start_mod_updates(
@@ -854,7 +863,7 @@ class GameLaunchController(QObject):
         selected_candidates = []
         for candidate in candidates:
             resolutions = candidate.get("resolutions")
-            if isinstance(resolutions, list) and len(resolutions) > 1:
+            if isinstance(resolutions, list) and (len(resolutions) > 1 or candidate.get("ambiguous")):
                 resolved = self._pick_mod_update_resolution(candidate, resolutions)
                 if resolved is None:
                     continue
@@ -928,7 +937,7 @@ class GameLaunchController(QObject):
                 files.append(
                     {**metadata, "name": metadata.get("file_name") or metadata.get("name"), "download_url": source_url}
                 )
-        if len(files) < 2:
+        if len(files) < 2 and not candidate.get("ambiguous"):
             return resolutions[0] if resolutions else None
         dialog = GameBananaFilePickerDialog(
             self.app,

@@ -174,7 +174,11 @@ def test_mod_update_candidates_include_all_installed_gamebanana_mods():
     ]
     controller.mod_service.create_mod_object_from_info.return_value = mod
     controller.mod_service._read_metadata.return_value = {
-        "gb_mod_1": {"gamebanana_file_id": 2}
+        "gb_mod_1": {
+            "gamebanana_file_id": 2,
+            "gamebanana_file_version": "",
+            "added_date": "2026-01-02 03:04:05",
+        }
     }
     controller.mod_service.get_mod_folder_path.return_value = (
         "C:/profiles/Default/mods/Installed mod"
@@ -187,6 +191,8 @@ def test_mod_update_candidates_include_all_installed_gamebanana_mods():
             "game": "deltarune",
             "version": "1.0.0",
             "file_id": 2,
+            "file_version": "",
+            "installed_at": int(time.mktime((2026, 1, 2, 3, 4, 5, 0, 0, -1))),
             "mod": mod,
             "mod_folder": "C:/profiles/Default/mods/Installed mod",
             "target_mods_dir": "C:/profiles/Default/mods",
@@ -231,6 +237,51 @@ def test_mod_update_badge_stays_available_during_automatic_updates():
     controller._on_mod_updates_resolved(worker, [{"id": "gb_mod_1"}])
 
     button.setVisible.assert_called_once_with(True)
+
+
+def test_automatic_mod_updates_skip_updates_that_need_a_choice():
+    from controllers.game_launch_controller import GameLaunchController
+
+    worker = object()
+    controller = GameLaunchController.__new__(GameLaunchController)
+    vars(controller)["_mod_update_worker"] = worker
+    controller._mod_update_dialog = None
+    controller._automatic_update_profiles = ["Default"]
+    controller.app = SimpleNamespace(update_mods_button=None)
+    controller.app_state = SimpleNamespace(local_config={})
+    controller._start_mod_updates = Mock()
+    controller._advance_automatic_mod_updates = Mock()
+    clear = {"id": "gb_mod_1", "resolutions": [{}]}
+
+    controller._on_mod_updates_resolved(
+        worker, [clear, {"id": "gb_mod_2", "resolutions": [{}], "ambiguous": True}]
+    )
+
+    controller._start_mod_updates.assert_called_once_with([clear], False)
+
+
+def test_mod_update_picker_asks_about_a_single_file_that_needs_a_choice(monkeypatch):
+    from PyQt6.QtWidgets import QDialog
+
+    from controllers import game_launch_controller
+    from controllers.game_launch_controller import GameLaunchController
+
+    shown = []
+
+    class Picker:
+        def __init__(self, _parent, files, _name, _homepage) -> None:
+            shown.append(files)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(game_launch_controller, "GameBananaFilePickerDialog", Picker)
+    controller = GameLaunchController.__new__(GameLaunchController)
+    controller.app = Mock()
+    resolutions = [{"source_url": "https://example.test/linux.zip", "metadata": {"gb_file_id": 2}}]
+
+    assert controller._pick_mod_update_resolution({"ambiguous": True}, resolutions) is None
+    assert len(shown) == 1
 
 
 def test_mod_update_picker_returns_the_selected_latest_file(monkeypatch):
@@ -319,6 +370,7 @@ def test_gamebanana_install_keeps_upload_timestamp_and_constructs_file_url():
     assert queued["metadata"]["gb_file_id"] == 88
     assert queued["metadata"]["game_version"] == "1.08"
     assert queued["metadata"]["version"] == "0.9"
+    assert queued["metadata"]["file_version"] == "0.9"
 
 
 def test_mod_update_profile_change_does_not_interrupt_an_active_batch():

@@ -1,5 +1,6 @@
 """Unit tests for strict installed-mod state."""
 
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -241,3 +242,29 @@ def test_listing_keeps_metadata_of_mods_whose_config_failed_to_load(app_state, f
     manager.get_installed_mods_list()
 
     assert load_json(app_state.mods_metadata_path)["broken_mod"] == {"playtime_hours": 5}
+
+
+def test_switching_in_a_saved_version_forgets_the_gamebanana_file(app_state, monkeypatch):
+    monkeypatch.setattr("time.time", lambda: 500.0)
+    manager = ModManager.__new__(ModManager)
+    manager.app_state = app_state
+    with open(app_state.mods_metadata_path, "w", encoding="utf-8") as file:
+        json.dump(
+            {
+                "gb_mod_1": {
+                    "playtime_hours": 1.5,
+                    "gamebanana_file_id": 3,
+                    "gamebanana_file_timestamp": 30,
+                    "gamebanana_file_version": "2.0",
+                    "gamebanana_file_name": "mod.zip",
+                    "gamebanana_installed_at": 40,
+                }
+            },
+            file,
+        )
+
+    manager.forget_gamebanana_file("gb_mod_1")
+    manager.forget_gamebanana_file("local_mod")
+
+    with open(app_state.mods_metadata_path, encoding="utf-8") as file:
+        assert json.load(file) == {"gb_mod_1": {"playtime_hours": 1.5, "gamebanana_installed_at": 500}}

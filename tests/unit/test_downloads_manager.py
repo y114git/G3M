@@ -222,13 +222,75 @@ def test_gamebanana_update_uses_its_snapshotted_mods_directory(tmp_path, monkeyp
     manager._remember_gamebanana_file(record)
 
     assert captured["mods_dir"] == str(queued_profile)
-    assert json.loads((queued_profile / "mods_data.json").read_text(encoding="utf-8")) == {
-        "gb_mod_42": {
-            "gamebanana_file_id": 77,
-            "gamebanana_file_timestamp": 123,
-        }
-    }
+    saved = json.loads((queued_profile / "mods_data.json").read_text(encoding="utf-8"))
+    assert saved["gb_mod_42"]["gamebanana_file_id"] == 77
+    assert saved["gb_mod_42"]["gamebanana_file_timestamp"] == 123
     assert not (active_profile / "mods_data.json").exists()
+
+
+def _gamebanana_record(tmp_path, **metadata) -> DownloadRecord:
+    return DownloadRecord(
+        id="gb",
+        target_kind=TargetKind.MOD,
+        metadata={"target_mods_dir": str(tmp_path), "gb_mod_id": 42, **metadata},
+    )
+
+
+def test_installed_gamebanana_file_replaces_the_previous_marker(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("time.time", lambda: 1000.5)
+    (tmp_path / "mods_data.json").write_text(
+        json.dumps(
+            {
+                "gb_mod_42": {
+                    "playtime_hours": 2.0,
+                    "gamebanana_file_id": 1,
+                    "gamebanana_file_timestamp": 10,
+                    "gamebanana_file_version": "1.0",
+                    "gamebanana_file_name": "old.zip",
+                },
+                "gb_mod_7": {"playtime_hours": 1.0},
+            }
+        ),
+        encoding="utf-8",
+    )
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+
+    manager._remember_gamebanana_file(
+        _gamebanana_record(tmp_path, gb_file_id=2, file_version="", file_name="new.zip")
+    )
+
+    assert json.loads((tmp_path / "mods_data.json").read_text(encoding="utf-8")) == {
+        "gb_mod_42": {
+            "playtime_hours": 2.0,
+            "gamebanana_file_id": 2,
+            "gamebanana_file_version": "",
+            "gamebanana_file_name": "new.zip",
+            "gamebanana_installed_at": 1000,
+        },
+        "gb_mod_7": {"playtime_hours": 1.0},
+    }
+
+
+def test_unreadable_mod_data_is_not_overwritten_by_the_marker(tmp_path) -> None:
+    (tmp_path / "mods_data.json").write_text("{broken", encoding="utf-8")
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+
+    manager._remember_gamebanana_file(_gamebanana_record(tmp_path, gb_file_id=2))
+
+    assert (tmp_path / "mods_data.json").read_text(encoding="utf-8") == "{broken"
+
+
+def test_manual_install_of_a_download_remembers_its_gamebanana_file(tmp_path) -> None:
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+    record = _gamebanana_record(tmp_path, gb_file_id=5, timestamp=50)
+    manager.store.add(record)
+
+    manager._complete_manual_install(record)
+
+    saved = json.loads((tmp_path / "mods_data.json").read_text(encoding="utf-8"))
+    assert saved["gb_mod_42"]["gamebanana_file_id"] == 5
+    assert saved["gb_mod_42"]["gamebanana_file_timestamp"] == 50
+    assert record.ever_installed
 
 
 def test_installs_run_one_at_a_time(tmp_path, monkeypatch):

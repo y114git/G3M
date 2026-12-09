@@ -665,6 +665,8 @@ class ModVersionsDialog(DynamicDialog):
         try:
             self.setCursor(Qt.CursorShape.WaitCursor)
             _apply_version_zip(self._mod_folder, version_info["path"])
+            if self._mod_service:
+                self._mod_service.forget_gamebanana_file(str(self._get_mod_attr("id", "") or ""))
             self._refresh_mods_after_change()
             self._safe_information(
                 tr("mod_versions.title"),

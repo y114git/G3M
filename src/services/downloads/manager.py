@@ -454,6 +454,7 @@ class DownloadsManager(QObject):
         return target_mods_dir if isinstance(target_mods_dir, str) else self._mods_dir
 
     def _remember_gamebanana_file(self, record: DownloadRecord) -> None:
+        """Note which GameBanana file the mod now comes from, so updates compare against it."""
         metadata = record.metadata if isinstance(record.metadata, dict) else {}
         raw_mod_id = metadata.get("gb_mod_id")
         file_id = metadata.get("gb_file_id")
@@ -461,26 +462,38 @@ class DownloadsManager(QObject):
         mods_dir = self._mod_target_dir(record)
         if not mods_dir or not raw_mod_id or not file_id or item_type not in {"mod", "wip"}:
             return
-        try:
-            try:
-                timestamp = int(metadata["timestamp"])
-            except (KeyError, TypeError, ValueError):
-                timestamp = None
-            from utils.file_utils import load_json, save_json
+        import json
 
-            metadata_path = os.path.join(mods_dir, "mods_data.json")
-            saved = load_json(metadata_path) if os.path.isfile(metadata_path) else {}
+        from utils.file_utils import save_json
+        from utils.mod.utils import GAMEBANANA_FILE_KEYS
+
+        metadata_path = os.path.join(mods_dir, "mods_data.json")
+        try:
+            saved = {}
+            if os.path.isfile(metadata_path):
+                with open(metadata_path, encoding="utf-8") as handle:
+                    saved = json.load(handle)
+            if not isinstance(saved, dict):
+                raise ValueError("mods_data.json is not an object")
             mod_id = f"gb_{item_type}_{int(raw_mod_id)}"
             entry = saved.get(mod_id)
             marker = {
-                **(entry if isinstance(entry, dict) else {}),
-                "gamebanana_file_id": int(file_id),
+                key: value
+                for key, value in (entry.items() if isinstance(entry, dict) else ())
+                if key not in GAMEBANANA_FILE_KEYS
             }
-            if timestamp is not None:
-                marker["gamebanana_file_timestamp"] = timestamp
+            marker["gamebanana_file_id"] = int(file_id)
+            with contextlib.suppress(KeyError, TypeError, ValueError):
+                marker["gamebanana_file_timestamp"] = int(metadata["timestamp"])
+            if "file_version" in metadata:
+                marker["gamebanana_file_version"] = str(metadata.get("file_version") or "")
+            if metadata.get("file_name"):
+                marker["gamebanana_file_name"] = str(metadata["file_name"])
+            marker["gamebanana_installed_at"] = int(time.time())
             saved[mod_id] = marker
             save_json(metadata_path, saved, indent=2)
         except (OSError, TypeError, ValueError) as error:
+            # an unreadable file is left alone: saving over it would wipe every mod's data
             logger.warning("DownloadsManager: failed to save GameBanana file marker: %s", error)
 
     def action_install(self, record_id: str):

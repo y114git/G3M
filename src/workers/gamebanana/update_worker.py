@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import re
 from typing import Any
 
 from PyQt6.QtCore import pyqtSignal
@@ -42,7 +44,7 @@ class ResolveGameBananaUpdatesThread(ManagedQThread):
             except Exception:
                 logger.debug("Failed to resolve GameBanana update for %s", mod_id, exc_info=True)
                 continue
-            newer_resolutions = self._newer_resolutions(candidate, resolutions)
+            newer_resolutions, ambiguous = self._newer_resolutions(candidate, resolutions)
             if not newer_resolutions:
                 continue
             updates.append(
@@ -50,6 +52,7 @@ class ResolveGameBananaUpdatesThread(ManagedQThread):
                     **candidate,
                     "resolved": newer_resolutions[0],
                     "resolutions": newer_resolutions,
+                    "ambiguous": ambiguous,
                 }
             )
         if not self._cancelled and not self.isInterruptionRequested():
@@ -58,41 +61,116 @@ class ResolveGameBananaUpdatesThread(ManagedQThread):
     @staticmethod
     def _newer_resolutions(
         candidate: dict[str, Any], resolutions: list[dict[str, Any]]
-    ) -> list[dict[str, Any]]:
-        if GameBananaAPI._safe_int(candidate.get("file_timestamp")) is None:
-            local_file_id = str(candidate.get("file_id") or "")
-            for resolution in resolutions:
-                metadata = resolution.get("metadata")
-                if (
-                    isinstance(metadata, dict)
-                    and local_file_id
-                    and str(metadata.get("gb_file_id") or "") == local_file_id
-                    and (timestamp := GameBananaAPI._safe_int(metadata.get("timestamp"))) is not None
-                ):
-                    candidate = {**candidate, "file_timestamp": timestamp}
-                    break
-        return [
-            resolution
-            for resolution in resolutions
-            if ResolveGameBananaUpdatesThread._is_newer(candidate, resolution)
-        ]
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Pick the files that update the installed one, and whether a person has to choose.
 
-    @staticmethod
-    def _is_newer(candidate: dict[str, Any], resolved: dict[str, Any]) -> bool:
-        remote_metadata = resolved.get("metadata")
-        remote_metadata = remote_metadata if isinstance(remote_metadata, dict) else {}
-        remote_file_id = str(remote_metadata.get("gb_file_id") or "")
-        local_file_id = str(candidate.get("file_id") or "")
-        remote_version = str(remote_metadata.get("version") or "").strip()
-        local_version = str(candidate.get("version") or "").strip()
-        remote_timestamp = GameBananaAPI._safe_int(remote_metadata.get("timestamp"))
-        local_timestamp = GameBananaAPI._safe_int(candidate.get("file_timestamp"))
-        if remote_version and local_version:
-            remote_key = GameBananaAPI._gamebanana_version_key(remote_version)
-            local_key = GameBananaAPI._gamebanana_version_key(local_version)
-            return remote_key > local_key  # the same version is never an update, whichever package it is
-        if remote_timestamp is not None and local_timestamp is not None:
-            return remote_timestamp > local_timestamp
-        if local_file_id and remote_file_id:
-            return local_file_id != remote_file_id
-        return bool(remote_version and remote_version != local_version)
+        The installed file is known by its GameBanana id. Its own version decides when both
+        files have one, otherwise upload times do. A mod with no known file (installed by an
+        older G3M, or rolled back) only takes files uploaded after its files were put in place.
+        """
+        files = [
+            (resolution, metadata)
+            for resolution in resolutions
+            if isinstance(metadata := resolution.get("metadata"), dict)
+        ]
+        installed_id = str(candidate.get("file_id") or "")
+        installed = next(
+            (
+                metadata
+                for _, metadata in files
+                if installed_id and str(metadata.get("gb_file_id") or "") == installed_id
+            ),
+            None,
+        )
+        if installed is not None:
+            installed_version = _file_version(installed)
+            installed_timestamp = GameBananaAPI._safe_int(installed.get("timestamp"))
+            installed_name = installed.get("file_name")
+        else:
+            # markers from before 3.4.8 have no file version: the mod's own version stands in
+            installed_version = str(
+                candidate["file_version"] if "file_version" in candidate else candidate.get("version") or ""
+            ).strip()
+            installed_timestamp = GameBananaAPI._safe_int(candidate.get("file_timestamp"))
+            installed_name = candidate.get("file_name")
+        installed_at = GameBananaAPI._safe_int(candidate.get("installed_at"))
+
+        def is_newer(metadata: dict[str, Any]) -> bool:
+            version = _file_version(metadata)
+            if version and installed_version:
+                # the same version is never an update, whichever package it is
+                return _version_key(version) > _version_key(installed_version)
+            timestamp = GameBananaAPI._safe_int(metadata.get("timestamp"))
+            if timestamp is None:
+                return False
+            if installed_timestamp is not None:
+                return timestamp > installed_timestamp
+            # a file uploaded after the install cannot be the installed one
+            return installed_at is not None and timestamp > installed_at
+
+        newer = _latest(
+            [
+                entry
+                for entry in files
+                if str(entry[1].get("gb_file_id") or "") != installed_id and is_newer(entry[1])
+            ]
+        )
+        variant = _variant(installed_name) if installed_name else None
+        if variant is not None and any(_variant(m.get("file_name")) == variant for _, m in files):
+            same = [entry for entry in newer if _variant(entry[1].get("file_name")) == variant]
+            if same or not any(_file_version(m) for _, m in newer):
+                # unversioned files of another name are other downloads of the page, not updates
+                return [resolution for resolution, _ in same], False
+            # a newer release under other file names: the person picks the file
+            return [resolution for resolution, _ in newer], True
+        ambiguous = len({_variant(m.get("file_name")) for _, m in files}) > 1
+        return [resolution for resolution, _ in newer], ambiguous
+
+
+def _file_version(metadata: dict[str, Any]) -> str:
+    if "file_version" in metadata:
+        return str(metadata.get("file_version") or "").strip()
+    return str(metadata.get("version") or "").strip()
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return GameBananaAPI._gamebanana_version_key(version)
+
+
+def _variant(file_name: Any) -> str:
+    """The file name without its version numbers, so "Mod_v1.2_Linux.zip" pairs with "Mod_v1.3_Linux.zip"."""
+    stem = os.path.splitext(str(file_name or ""))[0].casefold()
+    return re.sub(r"[\W_]+", "", re.sub(r"v?\d+", "", stem))
+
+
+def _latest(
+    entries: list[tuple[dict[str, Any], dict[str, Any]]],
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Keep the newest release: every file at the highest version plus later unversioned uploads,
+    or the newest upload of each file name when nothing is versioned."""
+
+    def timestamp(entry: tuple[dict[str, Any], dict[str, Any]]) -> tuple[int, int]:
+        metadata = entry[1]
+        return (
+            GameBananaAPI._safe_int(metadata.get("timestamp")) or 0,
+            GameBananaAPI._safe_int(metadata.get("gb_file_id")) or 0,
+        )
+
+    versioned = [entry for entry in entries if _file_version(entry[1])]
+    if versioned:
+        top = max(_version_key(_file_version(entry[1])) for entry in versioned)
+        latest = [entry for entry in versioned if _version_key(_file_version(entry[1])) == top]
+        newest = max(timestamp(entry)[0] for entry in latest)
+        latest += [
+            entry
+            for entry in entries
+            if not _file_version(entry[1]) and timestamp(entry)[0] > newest
+        ]
+    else:
+        by_variant: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+        for entry in entries:
+            key = _variant(entry[1].get("file_name"))
+            if key not in by_variant or timestamp(entry) > timestamp(by_variant[key]):
+                by_variant[key] = entry
+        latest = list(by_variant.values())
+    return sorted(latest, key=timestamp, reverse=True)

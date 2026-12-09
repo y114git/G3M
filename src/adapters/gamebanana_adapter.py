@@ -468,7 +468,7 @@ class GameBananaAPI:
     def resolve_mod_update_downloads(
         self, mod_id: str, game: str
     ) -> list[dict[str, Any]]:
-        """Return every downloadable file at the newest GameBanana version."""
+        """Return every available GameBanana file, newest upload first; the update check picks from them."""
         match = re.fullmatch(r"gb_(mod|wip)_([0-9]+)", mod_id)
         if not match:
             return []
@@ -484,7 +484,21 @@ class GameBananaAPI:
         profile = self.get_mod_profile_page(gamebanana_id, itemtype=item_type) or {}
         raw_files = profile.get("_aFiles", [])
         raw_files = list(raw_files.values()) if isinstance(raw_files, dict) else raw_files
-        files = self._latest_gamebanana_files(raw_files)
+        files = sorted(
+            (
+                file
+                for file in raw_files or []
+                if isinstance(file, dict)
+                and file.get("_idRow")
+                and file.get("_bHasContents", True)
+                and not file.get("_bIsArchived", False)
+            ),
+            key=lambda file: (
+                self._safe_int(file.get("_tsDateAdded")) or 0,
+                self._safe_int(file.get("_idRow")) or 0,
+            ),
+            reverse=True,
+        )
         return [
             resolution
             for file in files
@@ -499,58 +513,6 @@ class GameBananaAPI:
                 )
             )
         ]
-
-    @staticmethod
-    def _latest_gamebanana_files(raw_files: Any) -> list[dict[str, Any]]:
-        files = [
-            file
-            for file in raw_files or []
-            if isinstance(file, dict)
-            and file.get("_idRow")
-            and file.get("_bHasContents", True)
-            and not file.get("_bIsArchived", False)
-        ]
-        file_versions = [
-            (file, str(file.get("_sVersion") or file.get("version") or "").strip())
-            for file in files
-        ]
-        versioned = [(file, version) for file, version in file_versions if version]
-        if not versioned:
-            return [
-                max(
-                    files,
-                    key=lambda file: (
-                        GameBananaAPI._safe_int(file.get("_tsDateAdded")) or 0,
-                        GameBananaAPI._safe_int(file.get("_idRow")) or 0,
-                    ),
-                )
-            ] if files else []
-        latest = max(
-            (version for _, version in versioned),
-            key=GameBananaAPI._gamebanana_version_key,
-        )
-        latest_key = GameBananaAPI._gamebanana_version_key(latest)
-        latest_files = [
-            file
-            for file, version in versioned
-            if GameBananaAPI._gamebanana_version_key(version) == latest_key
-        ]
-        latest_timestamp = max(
-            (GameBananaAPI._safe_int(file.get("_tsDateAdded")) or 0)
-            for file in latest_files
-        )
-        newer_unversioned = [
-            file
-            for file, version in file_versions
-            if not version
-            and (GameBananaAPI._safe_int(file.get("_tsDateAdded")) or 0)
-            > latest_timestamp
-        ]
-        return sorted(
-            [*latest_files, *newer_unversioned],
-            key=lambda file: GameBananaAPI._safe_int(file.get("_tsDateAdded")) or 0,
-            reverse=True,
-        )
 
     @staticmethod
     def _gamebanana_version_key(version: str) -> tuple[int, ...]:
@@ -612,6 +574,8 @@ class GameBananaAPI:
                 "version": selected.get("version")
                 or selected.get("_sVersion")
                 or profile.get("_sVersion"),
+                # the file's own version, without the page version that "version" falls back to
+                "file_version": selected.get("version") or selected.get("_sVersion") or "",
                 "description": selected.get("description")
                 or selected.get("_sDescription")
                 or profile.get("_sDescription"),

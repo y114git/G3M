@@ -15,6 +15,16 @@ _GB_DOWNLOAD_LINK = re.compile(
 )
 
 
+# What mods_data.json keeps about the GameBanana file a mod was installed from, for the update check
+GAMEBANANA_FILE_KEYS = (
+    "gamebanana_file_id",
+    "gamebanana_file_timestamp",
+    "gamebanana_file_version",
+    "gamebanana_file_name",
+    "gamebanana_installed_at",
+)
+
+
 def parse_gamebanana_download_link(text: str) -> tuple[str, tuple[str, str] | None] | None:
     """Split a GameBanana 1-click link into (file id, ("Mod"/"Wip", mod id)); the mod part may be missing."""
     match = _GB_DOWNLOAD_LINK.fullmatch(text.strip())

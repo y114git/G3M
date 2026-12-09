@@ -821,6 +821,29 @@ class ModManager(QObject):
                 except Exception as e:
                     logger.error(f"add_playtime_hours: failed to write metadata: {e}")
 
+    def forget_gamebanana_file(self, mod_id: str) -> None:
+        """The mod's files changed outside a GameBanana download (a saved version was switched in).
+
+        Updates then compare against the time of this change, so only later uploads are offered.
+        """
+        if not is_gamebanana_id(mod_id):
+            return
+        from utils.mod.utils import GAMEBANANA_FILE_KEYS
+
+        with self.app_state._mods_metadata_lock:
+            metadata = self._read_metadata_for_update()
+            if metadata is None:
+                return
+            entry = metadata.get(mod_id)
+            entry = {
+                key: value
+                for key, value in (entry.items() if isinstance(entry, dict) else ())
+                if key not in GAMEBANANA_FILE_KEYS
+            }
+            entry["gamebanana_installed_at"] = int(time.time())
+            metadata[mod_id] = entry
+            self._write_metadata(metadata)
+
     def _on_url_install_finished(self, success: bool, message: str):
         self.app_state.is_installing = False
         finished_task = self.app_state.current_task
