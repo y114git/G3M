@@ -824,7 +824,8 @@ class ModManager(QObject):
     def forget_gamebanana_file(self, mod_id: str) -> None:
         """The mod's files changed outside a GameBanana download (a saved version was switched in).
 
-        Updates then compare against the time of this change, so only later uploads are offered.
+        Updates then compare against the time of this change, so only later uploads are offered,
+        whatever their version.
         """
         if not is_gamebanana_id(mod_id):
             return
@@ -841,6 +842,9 @@ class ModManager(QObject):
                 if key not in GAMEBANANA_FILE_KEYS
             }
             entry["gamebanana_installed_at"] = int(time.time())
+            # an empty file version keeps the restored mod version out of the comparison,
+            # so a higher version uploaded before the switch does not undo it
+            entry["gamebanana_file_version"] = ""
             metadata[mod_id] = entry
             self._write_metadata(metadata)
 

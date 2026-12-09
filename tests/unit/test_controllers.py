@@ -284,6 +284,15 @@ def test_mod_update_picker_asks_about_a_single_file_that_needs_a_choice(monkeypa
     assert len(shown) == 1
 
 
+def test_mod_update_picker_returns_nothing_without_a_usable_file():
+    from controllers.game_launch_controller import GameLaunchController
+
+    controller = GameLaunchController.__new__(GameLaunchController)
+
+    assert controller._pick_mod_update_resolution({"ambiguous": True}, []) is None
+    assert controller._pick_mod_update_resolution({"ambiguous": True}, [{"metadata": None}]) is None
+
+
 def test_mod_update_picker_returns_the_selected_latest_file(monkeypatch):
     from PyQt6.QtWidgets import QDialog
 

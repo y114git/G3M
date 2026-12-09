@@ -937,8 +937,10 @@ class GameLaunchController(QObject):
                 files.append(
                     {**metadata, "name": metadata.get("file_name") or metadata.get("name"), "download_url": source_url}
                 )
+        if not files:
+            return None
         if len(files) < 2 and not candidate.get("ambiguous"):
-            return resolutions[0] if resolutions else None
+            return resolutions[0]
         dialog = GameBananaFilePickerDialog(
             self.app,
             files,

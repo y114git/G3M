@@ -267,4 +267,6 @@ def test_switching_in_a_saved_version_forgets_the_gamebanana_file(app_state, mon
     manager.forget_gamebanana_file("local_mod")
 
     with open(app_state.mods_metadata_path, encoding="utf-8") as file:
-        assert json.load(file) == {"gb_mod_1": {"playtime_hours": 1.5, "gamebanana_installed_at": 500}}
+        assert json.load(file) == {
+            "gb_mod_1": {"playtime_hours": 1.5, "gamebanana_installed_at": 500, "gamebanana_file_version": ""}
+        }

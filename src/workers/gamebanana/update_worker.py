@@ -108,23 +108,23 @@ class ResolveGameBananaUpdatesThread(ManagedQThread):
             # a file uploaded after the install cannot be the installed one
             return installed_at is not None and timestamp > installed_at
 
-        newer = _latest(
-            [
-                entry
-                for entry in files
-                if str(entry[1].get("gb_file_id") or "") != installed_id and is_newer(entry[1])
-            ]
-        )
+        newer = [
+            entry
+            for entry in files
+            if str(entry[1].get("gb_file_id") or "") != installed_id and is_newer(entry[1])
+        ]
         variant = _variant(installed_name) if installed_name else None
         if variant is not None and any(_variant(m.get("file_name")) == variant for _, m in files):
-            same = [entry for entry in newer if _variant(entry[1].get("file_name")) == variant]
-            if same or not any(_file_version(m) for _, m in newer):
+            # versions are compared within the installed file's name: platforms can have their own
+            same = _latest([entry for entry in newer if _variant(entry[1].get("file_name")) == variant])
+            others = _latest(newer)
+            if same or not any(_file_version(m) for _, m in others):
                 # unversioned files of another name are other downloads of the page, not updates
                 return [resolution for resolution, _ in same], False
-            # a newer release under other file names: the person picks the file
-            return [resolution for resolution, _ in newer], True
+            # a newer release under other file names only: the person picks the file
+            return [resolution for resolution, _ in others], True
         ambiguous = len({_variant(m.get("file_name")) for _, m in files}) > 1
-        return [resolution for resolution, _ in newer], ambiguous
+        return [resolution for resolution, _ in _latest(newer)], ambiguous
 
 
 def _file_version(metadata: dict[str, Any]) -> str:
@@ -138,9 +138,14 @@ def _version_key(version: str) -> tuple[int, ...]:
 
 
 def _variant(file_name: Any) -> str:
-    """The file name without its version numbers, so "Mod_v1.2_Linux.zip" pairs with "Mod_v1.3_Linux.zip"."""
+    """The file name without its version, so "Mod_v1.2_Linux.zip" pairs with "Mod_v1.3_Linux.zip".
+
+    Only versions ("v2", "1.2", "v1.2.3") are dropped; other numbers such as "Ch1", "x64",
+    "64bit" or "1080p" stay and keep those files apart.
+    """
     stem = os.path.splitext(str(file_name or ""))[0].casefold()
-    return re.sub(r"[\W_]+", "", re.sub(r"v?\d+", "", stem))
+    stem = re.sub(r"(?<![^\W_])v?\d+(?:\.\d+)+(?![^\W_])|(?<![^\W_])v\d+(?![^\W_])", "", stem)
+    return re.sub(r"[\W_]+", "", stem)
 
 
 def _latest(
