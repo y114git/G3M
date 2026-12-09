@@ -55,7 +55,7 @@ class AppState(QObject):
 
     def __init__(self) -> None:
         super().__init__()
-        self._mods_metadata_lock = threading.RLock()
+        self.mods_metadata_lock = threading.RLock()
         self.local_config: dict[str, Any] = {}
         self.game_path: str = ""
         self.demo_game_path: str = ""
@@ -114,20 +114,20 @@ class AppState(QObject):
             super().__setattr__(name, value)
 
     def get_all_mods(self) -> list[AnyModInfo]:
-        with self._mods_metadata_lock:
+        with self.mods_metadata_lock:
             return list(self._all_mods)
 
     def set_all_mods(self, mods: list[AnyModInfo]) -> None:
-        with self._mods_metadata_lock:
+        with self.mods_metadata_lock:
             self._all_mods = list(mods) if mods else []
 
     def append_mod(self, mod: AnyModInfo) -> None:
-        with self._mods_metadata_lock:
+        with self.mods_metadata_lock:
             if mod not in self._all_mods:
                 self._all_mods.append(mod)
 
     def extend_all_mods(self, mods: list[AnyModInfo]) -> None:
-        with self._mods_metadata_lock:
+        with self.mods_metadata_lock:
             existing_keys = {get_mod_id(m) for m in self._all_mods}
             for mod in mods:
                 key = get_mod_id(mod)

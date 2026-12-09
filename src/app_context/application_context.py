@@ -165,7 +165,7 @@ def build_application_context(parent=None) -> ApplicationContext:
         mods_dir=app_state.mods_dir,
         plugin_install_service=plugin_install_service,
         themes_dir=themes_dir,
-        metadata_lock=app_state._mods_metadata_lock,
+        metadata_lock=app_state.mods_metadata_lock,
     )
     downloads_manager.startup()
     game_versions_manager = GameVersionsManager(

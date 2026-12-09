@@ -99,7 +99,7 @@ class ResolveGameBananaUpdatesThread(ManagedQThread):
             version = _file_version(metadata)
             if version and installed_version:
                 # the same version is never an update, whichever package it is
-                return _version_key(version) > _version_key(installed_version)
+                return GameBananaAPI.gamebanana_version_key(version) > GameBananaAPI.gamebanana_version_key(installed_version)
             timestamp = GameBananaAPI._safe_int(metadata.get("timestamp"))
             if timestamp is None:
                 return False
@@ -133,10 +133,6 @@ def _file_version(metadata: dict[str, Any]) -> str:
     return str(metadata.get("version") or "").strip()
 
 
-def _version_key(version: str) -> tuple[int, ...]:
-    return GameBananaAPI._gamebanana_version_key(version)
-
-
 def _variant(file_name: Any) -> str:
     """The file name without its version, so "Mod_v1.2_Linux.zip" pairs with "Mod_v1.3_Linux.zip".
 
@@ -163,8 +159,8 @@ def _latest(
 
     versioned = [entry for entry in entries if _file_version(entry[1])]
     if versioned:
-        top = max(_version_key(_file_version(entry[1])) for entry in versioned)
-        latest = [entry for entry in versioned if _version_key(_file_version(entry[1])) == top]
+        top = max(GameBananaAPI.gamebanana_version_key(_file_version(entry[1])) for entry in versioned)
+        latest = [entry for entry in versioned if GameBananaAPI.gamebanana_version_key(_file_version(entry[1])) == top]
         newest = max(timestamp(entry)[0] for entry in latest)
         latest += [
             entry

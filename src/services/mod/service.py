@@ -398,7 +398,7 @@ class ModManager(QObject):
                             logger.debug(
                                 f"load_local_mods: Failed to load downloads from API for mod {mod_id_attr}: {e}"
                             )
-            with self.app_state._mods_metadata_lock:
+            with self.app_state.mods_metadata_lock:
                 metadata = self._read_metadata_for_update()
                 if metadata and ("mod_files_to_cleanup" in metadata or "mod_dirs_to_cleanup" in metadata):
                     metadata.pop("mod_files_to_cleanup", None)
@@ -631,7 +631,7 @@ class ModManager(QObject):
                 mod for mod in self.app_state.filtered_mods if keep_mod(mod)
             ]
 
-        with self.app_state._mods_metadata_lock:
+        with self.app_state.mods_metadata_lock:
             metadata = self._read_metadata_for_update()
             if metadata and mod_id in metadata:
                 del metadata[mod_id]
@@ -751,7 +751,7 @@ class ModManager(QObject):
             return True
 
     def _read_metadata(self) -> dict:
-        with self.app_state._mods_metadata_lock:
+        with self.app_state.mods_metadata_lock:
             if not os.path.exists(self.app_state.mods_metadata_path):
                 return {}
             try:
@@ -764,7 +764,7 @@ class ModManager(QObject):
         """Metadata to modify and write back, or None when the file exists but cannot be read now.
 
         load_json answers {} for a locked file, and saving that would wipe every mod's metadata.
-        Call with _mods_metadata_lock held.
+        Call with mods_metadata_lock held.
         """
         path = self.app_state.mods_metadata_path
         if not os.path.exists(path):
@@ -783,7 +783,7 @@ class ModManager(QObject):
         return metadata
 
     def _write_metadata(self, data: dict):
-        with self.app_state._mods_metadata_lock:
+        with self.app_state.mods_metadata_lock:
             try:
                 save_json(self.app_state.mods_metadata_path, data, indent=2)
             except Exception as e:
@@ -800,7 +800,7 @@ class ModManager(QObject):
     def add_playtime_hours(self, mod_ids: list[str], hours: float) -> None:
         if not mod_ids or hours <= 0:
             return
-        with self.app_state._mods_metadata_lock:
+        with self.app_state.mods_metadata_lock:
             metadata = self._read_metadata_for_update()
             if metadata is None:
                 return
@@ -831,7 +831,7 @@ class ModManager(QObject):
             return
         from utils.mod.utils import GAMEBANANA_FILE_KEYS
 
-        with self.app_state._mods_metadata_lock:
+        with self.app_state.mods_metadata_lock:
             metadata = self._read_metadata_for_update()
             if metadata is None:
                 return
@@ -948,7 +948,7 @@ class ModManager(QObject):
         with self._cache_lock:
             if self._mods_cache_valid and self._mods_cache:
                 cache_snapshot = dict(self._mods_cache)
-        with self.app_state._mods_metadata_lock:
+        with self.app_state.mods_metadata_lock:
             loaded_metadata = self._read_metadata_for_update()
         mods_metadata = loaded_metadata if loaded_metadata is not None else {}
         generated: dict[str, dict] = {}
@@ -1011,7 +1011,7 @@ class ModManager(QObject):
         # entries of mods whose folder is gone stay: uninstall forgets its own, and a config
         # that failed to load must not cost the mod its playtime and dates
         if generated and loaded_metadata is not None:
-            with self.app_state._mods_metadata_lock:
+            with self.app_state.mods_metadata_lock:
                 current = self._read_metadata_for_update()
                 if current is not None:
                     for mod_id, entry in generated.items():
@@ -1021,7 +1021,7 @@ class ModManager(QObject):
         return installed_mods
 
     def migrate_metadata_from_local_configs(self) -> bool:
-        with self.app_state._mods_metadata_lock:
+        with self.app_state.mods_metadata_lock:
             mods_metadata = self._read_metadata_for_update()
         if mods_metadata is None:
             return False

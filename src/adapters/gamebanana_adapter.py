@@ -515,7 +515,7 @@ class GameBananaAPI:
         ]
 
     @staticmethod
-    def _gamebanana_version_key(version: str) -> tuple[int, ...]:
+    def gamebanana_version_key(version: str) -> tuple[int, ...]:
         parts = [int(part) for part in re.findall(r"\d+", version)]
         while len(parts) > 1 and parts[-1] == 0:
             parts.pop()
