@@ -2489,57 +2489,6 @@ class GameLauncher(QObject):
         for callback in callbacks:
             callback()
 
-    def _recover_operation_session(self) -> bool | None:
-        journal_root = self._operation_session_root()
-        if not (journal_root / "manifest.json").is_file():
-            return None
-        self.launch_transaction = LaunchTransaction()
-        self.launch_transaction.transition(LaunchState.RECOVERING)
-        journal = None
-        try:
-            journal = ModOperationJournal.load(journal_root)
-            if journal.state not in {"restored", "retired"}:
-                journal.restore()
-            self.launch_transaction.transition(LaunchState.COMPLETED)
-            self._safe_feedback_status(
-                tr("status.files_restored"), UI_COLORS["status_success"]
-            )
-            return True
-        except ModRecoveryConflictError as error:
-            choice = self._ask_recovery_conflict(error)
-            try:
-                if choice == "force" and journal is not None:
-                    journal.restore(force=True)
-                    self.launch_transaction.transition(LaunchState.COMPLETED)
-                    self._safe_feedback_status(
-                        tr("status.files_restored"), UI_COLORS["status_success"]
-                    )
-                    return True
-                if journal is not None:
-                    journal.retire()
-                    self.launch_transaction.transition(LaunchState.COMPLETED)
-                    self._safe_feedback_status(
-                        tr("status.restore_skipped_external_changes"), UI_COLORS["status_warning"]
-                    )
-                    return True
-            except Exception as recovery_error:
-                self.launch_transaction.fail("operation-recovery")
-                logger.error("operation session recovery failed: %s", recovery_error, exc_info=True)
-                self._safe_feedback_status(
-                    tr("errors.files_restore_error", error=str(recovery_error)),
-                    UI_COLORS["status_error"],
-                )
-                return False
-            return False
-        except Exception as error:
-            self.launch_transaction.fail("operation-recovery")
-            logger.error("operation session recovery failed: %s", error, exc_info=True)
-            self._safe_feedback_status(
-                tr("errors.files_restore_error", error=str(error)),
-                UI_COLORS["status_error"],
-            )
-            return False
-
     def recover_previous_session(self):
         """Restore the one durable operation journal left by an interrupted launch."""
         if self.is_recovering_session:
