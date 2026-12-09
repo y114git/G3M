@@ -155,6 +155,12 @@ def test_an_unknown_variant_on_a_page_with_several_needs_a_choice():
     assert _updates({"file_id": 1, "file_timestamp": 10}, [linux_new, windows_new]) == ([linux_new, windows_new], True)
 
 
+def test_an_unknown_variant_keeps_the_latest_file_of_every_name():
+    windows, linux = _file(3, "2.0", 30, "Mod_Windows.zip"), _file(4, "", 20, "Mod_Linux.zip")
+
+    assert _updates({"file_id": 1, "file_timestamp": 10}, [windows, linux]) == ([windows, linux], True)
+
+
 def test_a_mod_from_an_older_g3m_takes_only_uploads_after_its_install():
     before, after = _file(10, "", 50), _file(11, "", 150)
 

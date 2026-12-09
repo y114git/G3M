@@ -124,7 +124,8 @@ class ResolveGameBananaUpdatesThread(ManagedQThread):
             # a newer release under other file names only: the person picks the file
             return [resolution for resolution, _ in others], True
         ambiguous = len({_variant(m.get("file_name")) for _, m in files}) > 1
-        return [resolution for resolution, _ in _latest(newer)], ambiguous
+        # no installed variant to follow: each file name keeps its own latest release
+        return [resolution for resolution, _ in _latest_per_variant(newer)], ambiguous
 
 
 def _file_version(metadata: dict[str, Any]) -> str:
@@ -144,34 +145,44 @@ def _variant(file_name: Any) -> str:
     return re.sub(r"[\W_]+", "", stem)
 
 
+def _timestamp(entry: tuple[dict[str, Any], dict[str, Any]]) -> tuple[int, int]:
+    metadata = entry[1]
+    return (
+        GameBananaAPI._safe_int(metadata.get("timestamp")) or 0,
+        GameBananaAPI._safe_int(metadata.get("gb_file_id")) or 0,
+    )
+
+
+def _latest_per_variant(
+    entries: list[tuple[dict[str, Any], dict[str, Any]]],
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    groups: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
+    for entry in entries:
+        groups.setdefault(_variant(entry[1].get("file_name")), []).append(entry)
+    return sorted((entry for group in groups.values() for entry in _latest(group)), key=_timestamp, reverse=True)
+
+
 def _latest(
     entries: list[tuple[dict[str, Any], dict[str, Any]]],
 ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     """Keep the newest release: every file at the highest version plus later unversioned uploads,
     or the newest upload of each file name when nothing is versioned."""
 
-    def timestamp(entry: tuple[dict[str, Any], dict[str, Any]]) -> tuple[int, int]:
-        metadata = entry[1]
-        return (
-            GameBananaAPI._safe_int(metadata.get("timestamp")) or 0,
-            GameBananaAPI._safe_int(metadata.get("gb_file_id")) or 0,
-        )
-
     versioned = [entry for entry in entries if _file_version(entry[1])]
     if versioned:
         top = max(GameBananaAPI.gamebanana_version_key(_file_version(entry[1])) for entry in versioned)
         latest = [entry for entry in versioned if GameBananaAPI.gamebanana_version_key(_file_version(entry[1])) == top]
-        newest = max(timestamp(entry)[0] for entry in latest)
+        newest = max(_timestamp(entry)[0] for entry in latest)
         latest += [
             entry
             for entry in entries
-            if not _file_version(entry[1]) and timestamp(entry)[0] > newest
+            if not _file_version(entry[1]) and _timestamp(entry)[0] > newest
         ]
     else:
         by_variant: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
         for entry in entries:
             key = _variant(entry[1].get("file_name"))
-            if key not in by_variant or timestamp(entry) > timestamp(by_variant[key]):
+            if key not in by_variant or _timestamp(entry) > _timestamp(by_variant[key]):
                 by_variant[key] = entry
         latest = list(by_variant.values())
-    return sorted(latest, key=timestamp, reverse=True)
+    return sorted(latest, key=_timestamp, reverse=True)
