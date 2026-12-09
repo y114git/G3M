@@ -52,10 +52,6 @@ class SearchDisplayController(QObject):
     ui_button_tooltip_update = pyqtSignal(str, str)
     ui_button_icon_update = pyqtSignal(str, object)
     ui_button_enabled_update = pyqtSignal(str, bool)
-    ui_combo_data_requested = pyqtSignal(str)
-    combo_data_received = pyqtSignal(str, object)
-    ui_layout_update_requested = pyqtSignal(str, list)
-    ui_layout_clear_requested = pyqtSignal(str)
     ui_widget_updates_enabled = pyqtSignal(str, bool)
 
     def __init__(

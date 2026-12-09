@@ -60,7 +60,6 @@ class GameLaunchController(QObject):
 
     window_hide_requested = pyqtSignal()
     window_restore_requested = pyqtSignal()
-    full_install_checkbox_state_checked = pyqtSignal()
     update_geometry_requested = pyqtSignal()
     library_display_update_requested = pyqtSignal()
     search_display_update_requested = pyqtSignal()
