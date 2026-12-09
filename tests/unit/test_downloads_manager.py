@@ -457,3 +457,16 @@ def test_gamebanana_marker_is_written_under_the_mod_data_lock(tmp_path) -> None:
 
     assert held == [True, False]
     assert (tmp_path / "mods_data.json").is_file()
+
+
+def test_switching_profile_keeps_the_plugin_and_theme_targets(tmp_path) -> None:
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+    plugin_install_service = Mock()
+    manager.set_app_context(
+        mods_dir=str(tmp_path / "first"), plugin_install_service=plugin_install_service, themes_dir=str(tmp_path / "themes")
+    )
+    manager.set_app_context(mods_dir=str(tmp_path / "second"))
+
+    assert manager.mods_dir == str(tmp_path / "second")
+    assert manager._plugin_install_service is plugin_install_service
+    assert manager._themes_dir == str(tmp_path / "themes")

@@ -78,8 +78,11 @@ class DownloadsManager(QObject):
         if metadata_lock is not None:
             # the lock the mod service holds around mods_data.json, so neither write loses the other
             self._metadata_lock = metadata_lock
-        self._plugin_install_service = plugin_install_service
-        self._themes_dir = themes_dir
+        # a profile switch passes only the new mods folder; the plugin and theme targets stay
+        if plugin_install_service is not None:
+            self._plugin_install_service = plugin_install_service
+        if themes_dir is not None:
+            self._themes_dir = themes_dir
 
     @property
     def store(self) -> DownloadsStore:
