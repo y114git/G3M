@@ -49,7 +49,7 @@ class PluginRuntimeService:
         profile_service,
         game_registry_service,
         plugin_state_service,
-        plugin_catalog_service,
+        catalog_service,
         plugins_dir: str,
     ) -> None:
         self.app_state = app_state
@@ -58,7 +58,7 @@ class PluginRuntimeService:
         self.profile_service = profile_service
         self.game_registry_service = game_registry_service
         self.plugin_state_service = plugin_state_service
-        self.plugin_catalog_service = plugin_catalog_service
+        self.catalog_service = catalog_service
         self.plugins_dir = plugins_dir
         self._installed: dict[str, InstalledPluginRecord] = {}
         self._instances: dict[str, Any] = {}
@@ -70,7 +70,7 @@ class PluginRuntimeService:
         os.makedirs(self.plugins_dir, exist_ok=True)
         localization_service.clear_plugin_strings()
         should_resolve_catalog = (
-            self.plugin_catalog_service.is_loaded()
+            self.catalog_service.is_loaded()
             if resolve_catalog is None
             else resolve_catalog
         )
@@ -84,7 +84,7 @@ class PluginRuntimeService:
                 manifest = load_manifest(manifest_path)
                 for code, strings in load_plugin_langs(plugin_dir).items():
                     localization_service.merge_plugin_strings(manifest.id, code, strings)
-                catalog_entry = self.plugin_catalog_service.get_entry(
+                catalog_entry = self.catalog_service.get_entry(
                     manifest.id,
                     load_if_needed=should_resolve_catalog,
                 )
@@ -154,7 +154,7 @@ class PluginRuntimeService:
                     api_version="",
                     entry="",
                 )
-                catalog_entry = self.plugin_catalog_service.get_entry(
+                catalog_entry = self.catalog_service.get_entry(
                     plugin_id,
                     load_if_needed=should_resolve_catalog,
                 )

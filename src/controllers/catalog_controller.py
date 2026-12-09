@@ -91,13 +91,11 @@ class CatalogController:
         plugin_runtime_service=None,
         plugin_install_service=None,
         app_window=None,
-        plugin_catalog_service=None,
     ) -> None:
         self.app_state = app_state
         self.feedback_service = feedback_service
         self.downloads_manager = downloads_manager
-        self.catalog_service = catalog_service or plugin_catalog_service
-        self.plugin_catalog_service = self.catalog_service
+        self.catalog_service = catalog_service
         self.plugin_state_service = plugin_state_service
         self.plugin_runtime_service = plugin_runtime_service
         self.plugin_install_service = plugin_install_service

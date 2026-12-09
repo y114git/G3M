@@ -46,7 +46,7 @@ def test_build_application_context_creates_services_and_session(qapp, temp_dir, 
         assert context.services.plugin_state_service is None
     else:
         assert context.services.plugin_state_service is not None
-        assert context.services.plugin_catalog_service is not None
+        assert context.services.catalog_service is not None
         assert context.services.plugin_runtime_service is not None
         assert context.services.plugin_install_service is not None
     assert context.session_manager.session_id

@@ -363,7 +363,7 @@ def test_removed_plugin_capabilities_are_incompatible_before_loading(tmp_path, h
     runtime = PluginRuntimeService(
         app_state=Mock(local_config={}), feedback_service=Mock(), settings_service=Mock(),
         profile_service=Mock(), game_registry_service=Mock(), plugin_state_service=state,
-        plugin_catalog_service=_CatalogSpy(), plugins_dir=str(tmp_path),
+        catalog_service=_CatalogSpy(), plugins_dir=str(tmp_path),
     )
 
     record = runtime.scan_installed_plugins()["legacy_plugin"]
@@ -396,7 +396,7 @@ def test_legacy_settings_and_game_started_declarations_keep_supported_callbacks(
     runtime = PluginRuntimeService(
         app_state=Mock(local_config={}), feedback_service=Mock(), settings_service=Mock(),
         profile_service=Mock(), game_registry_service=Mock(), plugin_state_service=state,
-        plugin_catalog_service=_CatalogSpy(), plugins_dir=str(tmp_path),
+        catalog_service=_CatalogSpy(), plugins_dir=str(tmp_path),
     )
 
     record = runtime.scan_installed_plugins()["legacy_plugin"]
@@ -420,7 +420,7 @@ def test_incompatible_required_plugin_cannot_satisfy_dependency(tmp_path):
     runtime = PluginRuntimeService(
         app_state=Mock(local_config={}), feedback_service=Mock(), settings_service=Mock(),
         profile_service=Mock(), game_registry_service=Mock(), plugin_state_service=state,
-        plugin_catalog_service=_CatalogSpy(), plugins_dir=str(tmp_path),
+        catalog_service=_CatalogSpy(), plugins_dir=str(tmp_path),
     )
     runtime.scan_installed_plugins()
 
@@ -454,7 +454,7 @@ def test_plugin_reload_waits_for_successfully_enabled_dependencies(tmp_path, mon
     runtime = PluginRuntimeService(
         app_state=Mock(local_config={}), feedback_service=Mock(), settings_service=Mock(),
         profile_service=Mock(), game_registry_service=Mock(), plugin_state_service=state,
-        plugin_catalog_service=_CatalogSpy(), plugins_dir=str(tmp_path),
+        catalog_service=_CatalogSpy(), plugins_dir=str(tmp_path),
     )
     calls = []
 
@@ -489,7 +489,7 @@ def test_plugin_reload_does_not_enable_cached_instance_after_enable_failure(tmp_
     runtime = PluginRuntimeService(
         app_state=Mock(local_config={}), feedback_service=Mock(), settings_service=Mock(),
         profile_service=Mock(), game_registry_service=Mock(), plugin_state_service=state,
-        plugin_catalog_service=_CatalogSpy(), plugins_dir=str(tmp_path),
+        catalog_service=_CatalogSpy(), plugins_dir=str(tmp_path),
     )
     plugin = Mock()
     plugin.on_enable.side_effect = OSError("enable failed")
@@ -519,7 +519,7 @@ def test_plugin_runtime_scan_merges_localizations_without_catalog_load(temp_dir)
         profile_service=Mock(),
         game_registry_service=Mock(),
         plugin_state_service=state_service,
-        plugin_catalog_service=catalog_spy,
+        catalog_service=catalog_spy,
         plugins_dir=temp_dir,
     )
     installed = runtime.scan_installed_plugins()
@@ -553,7 +553,7 @@ def test_plugin_runtime_update_available_requires_newer_catalog_version(temp_dir
         profile_service=Mock(),
         game_registry_service=Mock(),
         plugin_state_service=state_service,
-        plugin_catalog_service=_CatalogSpy({"sample_plugin": catalog_entry}),
+        catalog_service=_CatalogSpy({"sample_plugin": catalog_entry}),
         plugins_dir=temp_dir,
     )
 
@@ -581,7 +581,7 @@ def test_plugin_runtime_loads_dataclass_plugin(temp_dir):
         profile_service=Mock(),
         game_registry_service=Mock(),
         plugin_state_service=state_service,
-        plugin_catalog_service=_CatalogSpy(),
+        catalog_service=_CatalogSpy(),
         plugins_dir=temp_dir,
     )
 
@@ -624,7 +624,7 @@ def test_plugin_runtime_scan_formats_validation_errors(temp_dir, caplog):
         profile_service=Mock(),
         game_registry_service=Mock(),
         plugin_state_service=state_service,
-        plugin_catalog_service=_CatalogSpy(),
+        catalog_service=_CatalogSpy(),
         plugins_dir=temp_dir,
     )
 
@@ -665,7 +665,7 @@ def test_plugin_runtime_keeps_display_metadata_for_invalid_plugin(temp_dir):
         profile_service=Mock(),
         game_registry_service=Mock(),
         plugin_state_service=state_service,
-        plugin_catalog_service=_CatalogSpy(),
+        catalog_service=_CatalogSpy(),
         plugins_dir=temp_dir,
     )
 
@@ -749,7 +749,7 @@ def test_plugin_runtime_does_not_load_newer_plugin_api_requirement(temp_dir):
         profile_service=Mock(),
         game_registry_service=Mock(),
         plugin_state_service=state_service,
-        plugin_catalog_service=_CatalogSpy(),
+        catalog_service=_CatalogSpy(),
         plugins_dir=temp_dir,
     )
 
@@ -775,7 +775,7 @@ def test_plugin_runtime_cannot_enable_incompatible_plugin(temp_dir):
         profile_service=Mock(),
         game_registry_service=Mock(),
         plugin_state_service=state_service,
-        plugin_catalog_service=_CatalogSpy(),
+        catalog_service=_CatalogSpy(),
         plugins_dir=temp_dir,
     )
     runtime.scan_installed_plugins()
@@ -819,7 +819,7 @@ def test_plugin_runtime_reports_enabled_hook_and_passes_task_runtime(temp_dir):
         profile_service=Mock(),
         game_registry_service=Mock(),
         plugin_state_service=state_service,
-        plugin_catalog_service=_CatalogSpy(),
+        catalog_service=_CatalogSpy(),
         plugins_dir=temp_dir,
     )
 
@@ -883,7 +883,7 @@ def test_plugin_runtime_reports_enabled_shortcut_hook_and_passes_shortcut_contex
         profile_service=Mock(),
         game_registry_service=Mock(),
         plugin_state_service=state_service,
-        plugin_catalog_service=_CatalogSpy(),
+        catalog_service=_CatalogSpy(),
         plugins_dir=temp_dir,
     )
 
@@ -954,7 +954,7 @@ def test_plugin_runtime_context_uses_plugin_scoped_feedback(temp_dir, monkeypatc
         profile_service=Mock(),
         game_registry_service=Mock(),
         plugin_state_service=state_service,
-        plugin_catalog_service=_CatalogSpy(),
+        catalog_service=_CatalogSpy(),
         plugins_dir=temp_dir,
     )
     runtime.scan_installed_plugins()
@@ -995,7 +995,7 @@ def test_plugin_runtime_context_hides_unrelated_services(temp_dir):
         profile_service=Mock(),
         game_registry_service=Mock(),
         plugin_state_service=state_service,
-        plugin_catalog_service=_CatalogSpy(),
+        catalog_service=_CatalogSpy(),
         plugins_dir=temp_dir,
     )
 

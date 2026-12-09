@@ -27,22 +27,22 @@ from services.localization_service import tr
 def _make_controller(temp_dir):
     downloads_manager = DownloadsManager(temp_dir, lambda: {})
     downloads_manager.startup()
-    plugin_catalog_service = Mock()
-    plugin_catalog_service.is_loaded.return_value = False
-    plugin_catalog_service.get_entry.return_value = None
+    catalog_service = Mock()
+    catalog_service.is_loaded.return_value = False
+    catalog_service.get_entry.return_value = None
     plugin_runtime_service = Mock()
     plugin_runtime_service.get_plugin.return_value = None
     controller = PluginsController(
         app_state=Mock(local_config={}),
         feedback_service=Mock(),
         downloads_manager=downloads_manager,
-        plugin_catalog_service=plugin_catalog_service,
+        catalog_service=catalog_service,
         plugin_state_service=Mock(),
         plugin_runtime_service=plugin_runtime_service,
         plugin_install_service=Mock(),
         app_window=Mock(),
     )
-    return controller, downloads_manager, plugin_catalog_service
+    return controller, downloads_manager, catalog_service
 
 
 def test_plugin_download_button_disables_while_busy(qapp, temp_dir):
@@ -155,7 +155,7 @@ def test_incompatible_plugin_download_starts_without_confirmation(qapp, temp_dir
 
 def test_catalog_details_dialog_replaces_homepage_open(qapp, temp_dir, monkeypatch):
     """Checks that catalog Details opens a dialog instead of opening homepage."""
-    controller, _downloads_manager, plugin_catalog_service = _make_controller(temp_dir)
+    controller, _downloads_manager, catalog_service = _make_controller(temp_dir)
     entry = CatalogPluginEntry(
         id="catalog_plugin",
         name="Catalog Plugin",
@@ -166,7 +166,7 @@ def test_catalog_details_dialog_replaces_homepage_open(qapp, temp_dir, monkeypat
         homepage="https://example.com",
         download_link="https://example.com/plugin.zip",
     )
-    plugin_catalog_service.get_entry.return_value = entry
+    catalog_service.get_entry.return_value = entry
     created = {}
 
     class FakeDialog:
@@ -193,12 +193,12 @@ def test_catalog_details_dialog_replaces_homepage_open(qapp, temp_dir, monkeypat
 
 def test_plugin_active_download_update_does_not_rerender_tab(qapp, temp_dir):
     """Checks that plugin active download update does not rerender tab."""
-    controller, _downloads_manager, plugin_catalog_service = _make_controller(temp_dir)
+    controller, _downloads_manager, catalog_service = _make_controller(temp_dir)
     controller.render = Mock()
     controller.refresh_main_tabs = Mock()
     controller._loaded = True
     controller._download_buttons["sample_plugin"] = QPushButton()
-    plugin_catalog_service.get_entry.return_value = CatalogPluginEntry(
+    catalog_service.get_entry.return_value = CatalogPluginEntry(
         id="sample_plugin",
         name="Sample Plugin",
         description="Desc",
@@ -273,8 +273,8 @@ def test_plugin_installed_record_update_scans_on_main_thread(qapp, temp_dir):
 def test_plugin_list_render_does_not_detach_removed_cards(qapp, temp_dir):
     """Checks that plugin list refresh cannot flash removed cards as windows."""
     controller, _downloads_manager, _catalog = _make_controller(temp_dir)
-    assert controller.plugin_catalog_service is not None
-    controller.plugin_catalog_service.list_entries.return_value = []
+    assert controller.catalog_service is not None
+    controller.catalog_service.list_entries.return_value = []
     assert controller.plugin_state_service is not None
     controller.plugin_state_service.get_filters.return_value = {
         "installed_only": False,

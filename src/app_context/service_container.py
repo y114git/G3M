@@ -44,6 +44,5 @@ class ServiceContainer:
     pizza_oven_conversion_service: PizzaOvenConversionService
     plugin_state_service: PluginStateService | None
     catalog_service: CatalogService | None
-    plugin_catalog_service: CatalogService | None
     plugin_runtime_service: PluginRuntimeService | None
     plugin_install_service: PluginInstallService | None

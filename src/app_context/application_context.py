@@ -192,7 +192,6 @@ def build_application_context(parent=None) -> ApplicationContext:
         pizza_oven_conversion_service=pizza_oven_conversion_service,
         plugin_state_service=plugin_state_service,
         catalog_service=catalog_service,
-        plugin_catalog_service=catalog_service,
         plugin_runtime_service=plugin_runtime_service,
         plugin_install_service=plugin_install_service,
     )
