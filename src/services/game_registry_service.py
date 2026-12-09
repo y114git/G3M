@@ -68,11 +68,6 @@ class GameRegistryService(QObject):
 
         return get_visible_game_entries()
 
-    def list_search_games(self) -> list[GameEntry]:
-        from models.game_modes import get_search_game_entries
-
-        return get_search_game_entries()
-
     def create_custom_game(
         self,
         display_name: str,

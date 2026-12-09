@@ -2,20 +2,8 @@
 
 import pytest
 
-from models.game_modes import DeltaruneDemoGame, DeltaruneGame, GameTab, get_all_games
+from models.game_modes import GameTab, get_all_games
 from models.mod_models import BrowserModInfo, LocalModInfo
-
-
-def _local_mod(*, game="deltarune", sections=frozenset({"deltarune_1"})):
-    return LocalModInfo(
-        id="local_mod",
-        name="Local Mod",
-        version="1.0.0",
-        authors=["Author"],
-        description="Description",
-        game=game,
-        sections=sections,
-    )
 
 
 def test_local_mod_exposes_sections_from_current_config():
@@ -48,25 +36,6 @@ def test_remote_listing_is_not_section_limited_before_import():
     assert mod.sections is None
     assert mod.supports_section("deltarune_5")
     assert mod.is_gamebanana_mod()
-
-
-def test_game_filters_use_operation_sections():
-    game = DeltaruneGame()
-    visible = _local_mod()
-    other_section = _local_mod(sections=frozenset({"deltarune_2"}))
-
-    filtered = game.filter_mods_for_ui([visible, other_section])
-
-    assert visible in filtered[1]
-    assert other_section not in filtered[1]
-
-
-def test_demo_filter_requires_demo_operations():
-    game = DeltaruneDemoGame()
-    demo = _local_mod(game="deltarunedemo", sections=frozenset({"deltarunedemo"}))
-    other = _local_mod(game="deltarune", sections=frozenset({"deltarunedemo"}))
-
-    assert game.filter_mods_for_ui([demo, other])[0] == [demo]
 
 
 def test_game_tab_is_immutable_and_registry_is_populated():

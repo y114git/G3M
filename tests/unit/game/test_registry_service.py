@@ -6,6 +6,7 @@ from models.game_modes import (
     BUILTIN_GAME_REGISTRY,
     GameEntry,
     get_game,
+    get_search_game_entries,
     replace_game_entries,
 )
 from services.game_registry_service import (
@@ -85,7 +86,7 @@ def test_search_games_include_only_visible_searchable_entries(registry_service):
         gamebanana_id="7777",
     )
     registry_service.set_visibility("undertale", False)
-    search_ids = [entry.id for entry in registry_service.list_search_games()]
+    search_ids = [entry.id for entry in get_search_game_entries()]
     assert custom.id in search_ids
     assert "undertale" not in search_ids
     assert "deltarunedemo" not in search_ids
