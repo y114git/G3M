@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import shutil
+import threading
 import time
 import uuid
 
@@ -68,9 +69,15 @@ class DownloadsManager(QObject):
         self._progress_emit_state: dict[str, tuple[int, int, int, float]] = {}
         self._auto_manual_queue: list[str] = []
         self._auto_manual_active: str | None = None
+        self._metadata_lock = threading.RLock()
 
-    def set_app_context(self, *, mods_dir: str, plugin_install_service=None, themes_dir: str | None = None):
+    def set_app_context(
+        self, *, mods_dir: str, plugin_install_service=None, themes_dir: str | None = None, metadata_lock=None
+    ):
         self._mods_dir = mods_dir
+        if metadata_lock is not None:
+            # the lock the mod service holds around mods_data.json, so neither write loses the other
+            self._metadata_lock = metadata_lock
         self._plugin_install_service = plugin_install_service
         self._themes_dir = themes_dir
 
@@ -462,12 +469,17 @@ class DownloadsManager(QObject):
         mods_dir = self._mod_target_dir(record)
         if not mods_dir or not raw_mod_id or not file_id or item_type not in {"mod", "wip"}:
             return
+        metadata_path = os.path.join(mods_dir, "mods_data.json")
+        with self._metadata_lock:
+            self._write_gamebanana_marker(metadata_path, metadata, item_type, raw_mod_id, file_id)
+
+    @staticmethod
+    def _write_gamebanana_marker(metadata_path: str, metadata: dict, item_type: str, raw_mod_id, file_id) -> None:
         import json
 
         from utils.file_utils import save_json
         from utils.mod.utils import GAMEBANANA_FILE_KEYS
 
-        metadata_path = os.path.join(mods_dir, "mods_data.json")
         try:
             saved = {}
             if os.path.isfile(metadata_path):

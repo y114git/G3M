@@ -437,3 +437,23 @@ def test_download_generations_keep_advancing_across_cancel_and_retries(
     assert record.download_status == DownloadStatus.DOWNLOADING
     assert manager._workers[record.id] is not None
 
+
+
+def test_gamebanana_marker_is_written_under_the_mod_data_lock(tmp_path) -> None:
+    held = []
+
+    class Lock:
+        def __enter__(self) -> None:
+            held.append(True)
+
+        def __exit__(self, *_args: object) -> None:
+            held.append(False)
+
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+    manager.set_app_context(mods_dir=str(tmp_path), metadata_lock=Lock())
+    manager.set_app_context(mods_dir=str(tmp_path))
+
+    manager._remember_gamebanana_file(_gamebanana_record(tmp_path, gb_file_id=2))
+
+    assert held == [True, False]
+    assert (tmp_path / "mods_data.json").is_file()
