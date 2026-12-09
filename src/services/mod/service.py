@@ -1021,24 +1021,25 @@ class ModManager(QObject):
         return installed_mods
 
     def migrate_metadata_from_local_configs(self) -> bool:
+        # one lock span: a marker written meanwhile by a download must not be overwritten
         with self.app_state.mods_metadata_lock:
             mods_metadata = self._read_metadata_for_update()
-        if mods_metadata is None:
-            return False
-        updated = False
-        for folder_name, _folder_path, config_path, config_data in self._iter_mod_configs():
-            try:
-                changed = migrate_mod_metadata(config_data, mods_metadata)[1]
-                if changed:
-                    write_mod_config(config_path, config_data)
-                    updated = True
-            except Exception as e:
-                logger.warning(
-                    f"Failed to migrate metadata for mod in {folder_name}: {e}"
-                )
-        if updated:
-            self._write_metadata(mods_metadata)
-        return updated
+            if mods_metadata is None:
+                return False
+            updated = False
+            for folder_name, _folder_path, config_path, config_data in self._iter_mod_configs():
+                try:
+                    changed = migrate_mod_metadata(config_data, mods_metadata)[1]
+                    if changed:
+                        write_mod_config(config_path, config_data)
+                        updated = True
+                except Exception as e:
+                    logger.warning(
+                        f"Failed to migrate metadata for mod in {folder_name}: {e}"
+                    )
+            if updated:
+                self._write_metadata(mods_metadata)
+            return updated
 
 
 def parse_mod_date(date_str: str) -> tuple[int, int, int, int, int]:

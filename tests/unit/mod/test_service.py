@@ -152,6 +152,37 @@ def test_record_playtime_quarantines_corrupt_metadata(app_state):
     assert load_json(app_state.mods_metadata_path) == {"mod": {"playtime_hours": 1.0}}
 
 
+def test_metadata_migration_holds_the_lock_until_it_has_written(app_state, feedback_service, monkeypatch):
+    import threading
+
+    import services.mod.service as service
+
+    _installed(app_state, "gb_mod_1")
+    save_json(app_state.mods_metadata_path, {})
+    manager = ModManager(app_state, feedback_service)
+    acquired = []
+
+    def migrate(_config, metadata):
+        # a download writing its marker meanwhile must wait instead of being overwritten
+        def probe():
+            got = app_state.mods_metadata_lock.acquire(timeout=0.3)
+            acquired.append(got)
+            if got:
+                app_state.mods_metadata_lock.release()
+
+        thread = threading.Thread(target=probe)
+        thread.start()
+        thread.join()
+        metadata["gb_mod_1"] = {"added_date": "x"}
+        return None, True
+
+    monkeypatch.setattr(service, "migrate_mod_metadata", migrate)
+
+    manager.migrate_metadata_from_local_configs()
+
+    assert acquired == [False]
+
+
 def test_record_playtime_keeps_metadata_when_the_file_is_locked(app_state, monkeypatch):
     manager = ModManager.__new__(ModManager)
     manager.app_state = app_state
