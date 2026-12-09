@@ -46,7 +46,6 @@ class SaveManager(QObject):
     _collection_prompt_requested = pyqtSignal(object)
     slots_updated = pyqtSignal()
     status_changed = pyqtSignal(str, str)
-    collection_ui_update_needed = pyqtSignal()
 
     def __init__(
         self, app_state, feedback_manager, settings_manager, plugin_api, parent=None

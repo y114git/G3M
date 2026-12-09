@@ -311,10 +311,6 @@ class _FolderRow(_InteractiveRow):
             title, subtitle, enabled, tr_func, self.enabled_changed, 18
         )
 
-    def update_subtitle(self, subtitle: str) -> None:
-        self._subtitle_text = subtitle
-        self._subtitle.setText(subtitle)
-
 
 class _RuleRow(_InteractiveRow):
     enabled_changed = pyqtSignal(bool)
