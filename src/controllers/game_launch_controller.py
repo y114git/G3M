@@ -759,10 +759,12 @@ class GameLaunchController(QObject):
         QTimer.singleShot(0, self._scan_mod_updates)
 
     def _collect_gamebanana_update_candidates(self) -> list[dict[str, Any]]:
+        # list first: it adds the added_date of mods that had no metadata entry yet
+        installed_mods = self.mod_service.get_installed_mods_list()
         metadata = self.mod_service._read_metadata()
         candidates: list[dict[str, Any]] = []
         seen: set[str] = set()
-        for mod_info in self.mod_service.get_installed_mods_list():
+        for mod_info in installed_mods:
             if not isinstance(mod_info, dict):
                 continue
             mod_id = mod_info.get("id")

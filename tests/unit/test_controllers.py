@@ -203,6 +203,26 @@ def test_mod_update_candidates_include_all_installed_gamebanana_mods():
     )
 
 
+def test_mod_update_candidates_read_metadata_after_the_mod_list_fills_it():
+    from controllers.game_launch_controller import GameLaunchController
+
+    metadata: dict = {}
+    controller = GameLaunchController.__new__(GameLaunchController)
+    controller.app_state = SimpleNamespace(all_mods=[], mods_dir="mods")
+    controller.mod_service = Mock()
+    controller.mod_service.get_installed_mods_list.side_effect = lambda: (
+        metadata.update({"gb_mod_1": {"added_date": "2026-01-02 03:04:05"}}) or [{"id": "gb_mod_1"}]
+    )
+    controller.mod_service._read_metadata.side_effect = lambda: metadata
+    controller.mod_service.create_mod_object_from_info.return_value = SimpleNamespace(
+        name="Mod", game="deltarune", version="1.0"
+    )
+
+    (candidate,) = controller._collect_gamebanana_update_candidates()
+
+    assert candidate["installed_at"] == int(time.mktime((2026, 1, 2, 3, 4, 5, 0, 0, -1)))
+
+
 def test_mod_update_badge_hides_when_no_updates_are_available():
     from controllers.game_launch_controller import GameLaunchController
 
