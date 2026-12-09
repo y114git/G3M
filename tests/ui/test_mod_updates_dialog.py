@@ -117,3 +117,13 @@ def test_mod_updates_dialog_stops_creeping_when_the_batch_ends(qapp):
     dialog.set_busy(False)
 
     assert not dialog._creep.isActive()
+
+
+def test_mod_updates_dialog_names_the_file_version_or_its_upload_date(qapp):
+    from utils.date_format import format_timestamp
+
+    label = ModUpdatesDialog._remote_label
+
+    assert label({"file_version": "1.2", "version": "9.9"}) == "1.2"
+    assert label({"file_version": "", "version": "9.9", "timestamp": 1700000000}) == format_timestamp(1700000000)
+    assert label({"version": "9.9"}) == "9.9"

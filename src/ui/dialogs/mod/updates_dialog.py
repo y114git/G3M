@@ -22,6 +22,7 @@ from services.localization_service import tr
 from ui.common.dialog_theme import DynamicDialog, build_dialog_theme_stylesheet
 from ui.common.localized_label import LocalizedLabel
 from ui.utils.ui_utils import UIAnimator
+from utils.date_format import format_timestamp
 
 PROGRESS_STEPS = 1000
 INSTALL_CREEP_LIMIT = 0.99
@@ -133,7 +134,7 @@ class ModUpdatesDialog(DynamicDialog):
             for candidate in sorted(by_game[game_id], key=lambda item: str(item.get("name", "")).casefold()):
                 remote = candidate.get("resolved")
                 metadata = remote.get("metadata") if isinstance(remote, dict) else {}
-                remote_version = metadata.get("version") if isinstance(metadata, dict) else ""
+                remote_version = self._remote_label(metadata if isinstance(metadata, dict) else {})
                 name = str(candidate.get("name") or candidate.get("id") or "-")
                 label = f"{name}  ({candidate.get('version') or '?'} → {remote_version or '?'})"
                 child = QTreeWidgetItem([label])
@@ -148,6 +149,16 @@ class ModUpdatesDialog(DynamicDialog):
             "mod_updates.found" if count else "mod_updates.none", count=count,
         )
         self._update_button.setEnabled(bool(count))
+
+    @staticmethod
+    def _remote_label(metadata: dict[str, Any]) -> str:
+        """The file's own version; a file without one is named by its upload date, not the page version."""
+        if "file_version" not in metadata:
+            return str(metadata.get("version") or "")
+        if version := str(metadata.get("file_version") or "").strip():
+            return version
+        timestamp = metadata.get("timestamp")
+        return format_timestamp(timestamp) if isinstance(timestamp, int | float) else ""
 
     def relocalize_ui(self) -> None:
         self.setWindowTitle(tr("mod_updates.title"))
