@@ -162,4 +162,3 @@ class BrowserModInfo(BaseModInfo):
 
 
 type AnyModInfo = LocalModInfo | BrowserModInfo
-ModInfo = BrowserModInfo

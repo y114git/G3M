@@ -378,4 +378,3 @@ class SettingsUiController:
             self.app._suppress_tab_handlers = old_suppress
 
 
-SettingsController = SettingsUiController

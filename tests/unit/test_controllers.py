@@ -1499,7 +1499,7 @@ class TestSettingsController:
         self, app_state
     ):
         """Checks that updating tab visibility shows placeholder when no main tabs remain."""
-        from controllers.settings_controller import SettingsController
+        from controllers.settings_controller import SettingsUiController
 
         app_window = Mock()
         app_window.main_tab_widget.count.return_value = 0
@@ -1512,7 +1512,7 @@ class TestSettingsController:
         app_state.local_config["hide_mods_browser_tab"] = True
         app_state.local_config["hide_library_tab"] = True
 
-        controller = SettingsController(
+        controller = SettingsUiController(
             app_state=app_state,
             feedback_service=Mock(),
             settings_service=Mock(),
@@ -1528,7 +1528,7 @@ class TestSettingsController:
 
     def test_steam_launch_direct_conflict_ignores_broken_feedback(self, app_state):
         """Checks steam toggle conflict still reverts when warning feedback is gone."""
-        from controllers.settings_controller import SettingsController
+        from controllers.settings_controller import SettingsUiController
 
         app_state.current_mode = "chapter"
         app_state.local_config["direct_launch_chapter"] = "deltarune_1"
@@ -1539,7 +1539,7 @@ class TestSettingsController:
         app_window = Mock()
         app_window.launch_via_steam_checkbox.isChecked.return_value = True
 
-        controller = SettingsController(
+        controller = SettingsUiController(
             app_state=app_state,
             feedback_service=feedback_service,
             settings_service=settings_service,

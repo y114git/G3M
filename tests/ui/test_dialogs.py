@@ -245,10 +245,10 @@ class TestModPriorityStepsDialog:
         _close_dialog(qapp, dialog)
 
     def test_mod_priority_steps_dialog_groups_mods(self, qapp, app_state):
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.dialogs.mod.priority_steps_dialog import ModPriorityStepsDialog
         mods = [
-            ModInfo(id=f"test_mod_{index}", name=f"Test Mod {index}", version='1.0.0', authors=['Author'], description='', game_version='', description_url='', downloads=0, game='deltarune')
+            BrowserModInfo(id=f"test_mod_{index}", name=f"Test Mod {index}", version='1.0.0', authors=['Author'], description='', game_version='', description_url='', downloads=0, game='deltarune')
             for index in (1, 2)
         ]
         dialog = ModPriorityStepsDialog([mods], app_state, None)
@@ -261,11 +261,11 @@ class TestModPriorityStepsDialog:
         _close_dialog(qapp, dialog)
 
     def test_mod_movement_uses_actively_interacted_step(self, qapp, app_state):
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.dialogs.mod.priority_steps_dialog import ModPriorityStepsDialog
 
         mods = [
-            ModInfo(id=str(index), name=str(index), version="1", authors=[], description="", game_version="", description_url="", downloads=0, game="deltarune")
+            BrowserModInfo(id=str(index), name=str(index), version="1", authors=[], description="", game_version="", description_url="", downloads=0, game="deltarune")
             for index in range(4)
         ]
         dialog = ModPriorityStepsDialog(
@@ -281,11 +281,11 @@ class TestModPriorityStepsDialog:
         _close_dialog(qapp, dialog)
 
     def test_selected_step_can_be_moved_and_removed(self, qapp, app_state):
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.dialogs.mod.priority_steps_dialog import ModPriorityStepsDialog
 
         mods = [
-            ModInfo(id=str(index), name=str(index), version="1", authors=[], description="", game_version="", description_url="", downloads=0, game="deltarune")
+            BrowserModInfo(id=str(index), name=str(index), version="1", authors=[], description="", game_version="", description_url="", downloads=0, game="deltarune")
             for index in range(3)
         ]
         dialog = ModPriorityStepsDialog([[mods[0]], [mods[1]], [mods[2]]], app_state)
@@ -302,11 +302,11 @@ class TestModPriorityStepsDialog:
         _close_dialog(qapp, dialog)
 
     def test_mod_selection_is_exclusive_across_steps(self, qapp, app_state):
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.dialogs.mod.priority_steps_dialog import ModPriorityStepsDialog
 
         mods = [
-            ModInfo(id=str(index), name=str(index), version="1", authors=[], description="", game_version="", description_url="", downloads=0, game="deltarune")
+            BrowserModInfo(id=str(index), name=str(index), version="1", authors=[], description="", game_version="", description_url="", downloads=0, game="deltarune")
             for index in range(2)
         ]
         dialog = ModPriorityStepsDialog([[mods[0]], [mods[1]]], app_state)

@@ -66,12 +66,12 @@ class TestModWidgets:
         """Checks that searching mod card widget recalculates metrics when ui scale changes."""
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.search_mod_card_widget import SearchModCardWidget
 
         host = QWidget()
         vars(host)["app_state"] = SimpleNamespace(local_config={"ui_scale": 1.0})
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Scaled Search Mod",
             version="1.0.0",
@@ -107,12 +107,12 @@ class TestModWidgets:
         """Checks that installed mod widget scales with ui scale."""
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.installed_mod_widget import InstalledModWidget
 
         host = QWidget()
         vars(host)["app_state"] = SimpleNamespace(local_config={"ui_scale": 1.5})
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Scaled Installed Mod",
             version="1.0.0",
@@ -135,12 +135,12 @@ class TestModWidgets:
         """Checks that mod card widget scales with ui scale."""
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.mod_card_widget import ModCardWidget
 
         host = QWidget()
         vars(host)["app_state"] = SimpleNamespace(local_config={"ui_scale": 1.5})
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Scaled Mod",
             version="1.0.0",
@@ -166,12 +166,12 @@ class TestModWidgets:
         """Checks that searching mod card widget expands on selection and hides on focus loss."""
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.search_mod_card_widget import SearchModCardWidget
 
         host = QWidget()
         other = QWidget(host)
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Very Long Mod Name That Should Wrap Across Two Lines And Then Get Ellipsized At The End",
             version="1.0.0",
@@ -223,12 +223,12 @@ class TestModWidgets:
         """Checks that searching mod card widget metadata icons keep padding when scaled."""
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.search_mod_card_widget import SearchModCardWidget
 
         host = QWidget()
         vars(host)["app_state"] = SimpleNamespace(local_config={"ui_scale": 1.5})
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Scaled Search Mod",
             version="1.0.0",
@@ -320,10 +320,10 @@ class TestModWidgets:
         """Checks that mod card widget has likes label."""
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.mod_card_widget import ModCardWidget
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -347,10 +347,10 @@ class TestModWidgets:
         """Checks that installed mod widget creation."""
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.installed_mod_widget import InstalledModWidget
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -374,11 +374,11 @@ class TestModWidgets:
 
         from PyQt6.QtGui import QPixmap
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from services.localization_service import tr
         from ui.widgets.mod.installed_mod_widget import InstalledModWidget
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -403,11 +403,11 @@ class TestModWidgets:
     def test_installed_mod_widget_shows_operation_relation_issue(self, qapp):
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from services.localization_service import tr
         from ui.widgets.mod.installed_mod_widget import InstalledModWidget
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -437,7 +437,7 @@ class TestModWidgets:
         import zipfile
         from unittest.mock import Mock, patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from services.localization_service import tr
         from ui.widgets.mod.installed_mod_widget import InstalledModWidget
 
@@ -456,7 +456,7 @@ class TestModWidgets:
             get_mod_folder_path=Mock(return_value=str(tmp_path)),
             get_mod_config=Mock(return_value=operation_config),
         )
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Metadata only",
             version="1.0.0",
@@ -488,10 +488,10 @@ class TestModWidgets:
         """Checks that mod card widget creation."""
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.mod_card_widget import ModCardWidget
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="gb_mod_999",
             name="Test Mod",
             version="1.0.0",
@@ -518,13 +518,13 @@ class TestModWidgets:
         from unittest.mock import patch
 
         from adapters.gamebanana_adapter import GameBananaAPI
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.mod_card_widget import (
             ModCardWidget,
             _compatibility_job_pool,
         )
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="gb_mod_123",
             name="Test Mod",
             version="1.0.0",
@@ -567,10 +567,10 @@ class TestModWidgets:
         from unittest.mock import patch
 
         from adapters.gamebanana_adapter import GameBananaAPI
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.mod_card_widget import ModCardWidget, _compatibility_jobs
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="gb_mod_124",
             name="Test Mod",
             version="1.0.0",
@@ -621,7 +621,7 @@ class TestModWidgets:
         """Checks that selected mod card keeps select border on hover."""
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.mod_card_widget import ModCardWidget
 
         host = QWidget()
@@ -631,7 +631,7 @@ class TestModWidgets:
                 "custom_select_color": "#ABCDEF",
             }
         )
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -669,10 +669,10 @@ class TestCommonWidgets:
 
     def test_mod_details_overlay_creation(self, qapp):
         """Checks that mod details overlay creation."""
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod_details_overlay import ModDetailsOverlay
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -696,11 +696,11 @@ class TestCommonWidgets:
 
     def test_mod_details_overlay_hidden_during_construction(self, qapp):
         """Checks that mod details overlay hidden during construction."""
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod_details_overlay import ModDetailsOverlay
 
         host = QWidget()
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -725,10 +725,10 @@ class TestCommonWidgets:
         """Checks that mod details overlay preloaded screenshot displays on navigate."""
         from PyQt6.QtGui import QImage
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod_details_overlay import ModDetailsOverlay
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -764,10 +764,10 @@ class TestCommonWidgets:
 
     def test_mod_details_overlay_metadata_order(self, qapp):
         """Checks that mod details overlay metadata order."""
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod_details_overlay import ModDetailsOverlay
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -803,10 +803,10 @@ class TestCommonWidgets:
     @pytest.mark.parametrize(("downloads", "expected"), [(0, "0"), (None, "0")])
     def test_mod_details_overlay_shows_downloads(self, qapp, downloads, expected):
         """Checks that mod details overlay shows downloads."""
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod_details_overlay import ModDetailsOverlay
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -827,14 +827,14 @@ class TestCommonWidgets:
 
     def test_mod_details_overlay_uses_custom_hover_color(self, qapp):
         """Checks that mod details overlay uses custom hover color."""
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod_details_overlay import ModDetailsOverlay
 
         parent = QWidget()
         vars(parent)["app_state"] = SimpleNamespace(
             local_config={"custom_hover_color": "#123456"}
         )
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -853,14 +853,14 @@ class TestCommonWidgets:
 
     def test_mod_details_overlay_uses_custom_select_color(self, qapp):
         """Checks that mod details overlay uses custom select color."""
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod_details_overlay import ModDetailsOverlay
 
         parent = QWidget()
         vars(parent)["app_state"] = SimpleNamespace(
             local_config={"custom_select_color": "#654321"}
         )
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -879,10 +879,10 @@ class TestCommonWidgets:
 
     def test_mod_details_overlay_update_screenshots(self, qapp):
         """Checks that mod details overlay update screenshots."""
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod_details_overlay import ModDetailsOverlay
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -908,10 +908,10 @@ class TestCommonWidgets:
 
     def test_mod_details_overlay_initializes_screenshots_from_mod_data(self, qapp):
         """Checks that mod details overlay initializes screenshots from mod data."""
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod_details_overlay import ModDetailsOverlay
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -933,10 +933,10 @@ class TestCommonWidgets:
 
     def test_mod_details_overlay_nav(self, qapp):
         """Checks that mod details overlay nav."""
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod_details_overlay import ModDetailsOverlay
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -969,10 +969,10 @@ class TestCommonWidgets:
 
     def test_mod_details_overlay_reuses_dot_labels_during_navigation(self, qapp):
         """Checks that mod details overlay reuses dot labels during navigation."""
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod_details_overlay import ModDetailsOverlay
 
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -998,13 +998,13 @@ class TestCommonWidgets:
         """Checks that mod summary panel keeps zero playtime visible."""
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from services.localization_service import tr
         from ui.widgets.mod.mod_summary_panel import ModSummaryPanel
 
         host = QWidget()
         vars(host)["local_config"] = {}
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -1028,13 +1028,13 @@ class TestCommonWidgets:
     def test_mod_summary_panel_shows_operation_relation_issue(self, qapp):
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from services.localization_service import tr
         from ui.widgets.mod.mod_summary_panel import ModSummaryPanel
 
         host = QWidget()
         vars(host)["local_config"] = {}
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -1061,7 +1061,7 @@ class TestCommonWidgets:
     def test_mod_summary_panel_summarizes_operations_and_shows_all_on_demand(self, qapp, tmp_path):
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.mod_summary_panel import ModSummaryPanel
         from utils.mod.config import MOD_CONFIG_VERSION, write_mod_config
 
@@ -1090,7 +1090,7 @@ class TestCommonWidgets:
         )
         host = QWidget()
         vars(host)["local_config"] = {}
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -1132,7 +1132,7 @@ class TestCommonWidgets:
     ):
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.mod_summary_panel import ModSummaryPanel
         from utils.mod.config import MOD_CONFIG_VERSION, write_mod_config
 
@@ -1165,7 +1165,7 @@ class TestCommonWidgets:
             get_game_path=lambda config: config["game_path"],
             get_data_path=lambda _config: "",
         )
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -1206,7 +1206,7 @@ class TestCommonWidgets:
     def test_mod_summary_panel_defers_large_operation_list_until_show_all(self, qapp, tmp_path):
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.mod_summary_panel import ModSummaryPanel
         from utils.mod.config import MOD_CONFIG_VERSION, write_mod_config
 
@@ -1231,7 +1231,7 @@ class TestCommonWidgets:
         )
         host = QWidget()
         vars(host)["local_config"] = {}
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="large_mod",
             name="Large Mod",
             version="1.0.0",
@@ -1279,13 +1279,13 @@ class TestCommonWidgets:
         """Checks that mod summary panel keeps the full description text."""
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.mod_summary_panel import ModSummaryPanel
 
         host = QWidget()
         vars(host)["local_config"] = {}
         description = "A" * 420
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Test Mod",
             version="1.0.0",
@@ -1346,14 +1346,14 @@ class TestCommonWidgets:
         """Checks that installed mod drag export stays lazy until the drop target requests URLs."""
         from unittest.mock import Mock, patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from presentation.drag_drop import LazyFileExportMimeData, normalize_local_path
         from ui.widgets.mod.installed_mod_widget import InstalledModWidget
 
         host = QWidget()
         vars(host)["app_state"] = SimpleNamespace(local_config={"ui_scale": 1.0})
         vars(host)["mod_import_export_controller"] = Mock()
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="test_mod",
             name="Lazy Export Mod",
             version="1.0.0",
@@ -1393,12 +1393,12 @@ class TestCommonWidgets:
         """Checks that a WIP mod gets a badge and an unmodified date."""
         from unittest.mock import patch
 
-        from models.mod_models import ModInfo
+        from models.mod_models import BrowserModInfo
         from ui.widgets.mod.search_mod_card_widget import SearchModCardWidget
 
         host = QWidget()
         vars(host)["app_state"] = SimpleNamespace(local_config={"ui_scale": 1.0})
-        mod_data = ModInfo(
+        mod_data = BrowserModInfo(
             id="gb_wip_123",
             name="WIP Search Mod",
             version="1.0.0",

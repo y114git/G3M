@@ -4,7 +4,7 @@ from unittest.mock import patch
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
-from models.mod_models import ModInfo
+from models.mod_models import BrowserModInfo
 from ui.widgets.mod.search_mod_card_widget import SearchModCardWidget
 
 
@@ -13,7 +13,7 @@ def test_search_card_keyboard_selection_details_and_actions(qtbot):
     vars(host)["app_state"] = SimpleNamespace(local_config={})
     qtbot.addWidget(host)
     layout = QVBoxLayout(host)
-    mod = ModInfo(
+    mod = BrowserModInfo(
         id="keyboard_mod",
         name="Keyboard Mod",
         version="1.0.0",
@@ -55,7 +55,7 @@ def test_search_card_collapses_when_deselected_while_its_tab_is_hidden(qtbot):
     vars(host)["app_state"] = SimpleNamespace(local_config={})
     qtbot.addWidget(host)
     layout = QVBoxLayout(host)
-    mod = ModInfo(
+    mod = BrowserModInfo(
         id="hidden_tab_mod", name="Hidden Tab Mod", version="1.0.0", authors=["Author"],
         description="Description", game_version="", description_url="", downloads=0, game="deltarune",
     )

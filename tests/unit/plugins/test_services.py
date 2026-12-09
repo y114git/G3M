@@ -17,8 +17,8 @@ from models.plugin_models import (
     PluginLaunchAction,
     PluginLaunchOption,
 )
+from services.catalog_service import CatalogService
 from services.localization_service import localization_service, tr
-from services.plugins.catalog_service import PluginCatalogService
 from services.plugins.install_service import PluginInstallService
 from services.plugins.runtime_service import PluginRuntimeService
 from services.plugins.state_service import PluginStateService
@@ -312,7 +312,7 @@ def test_plugin_catalog_service_returns_empty_when_cache_is_empty(temp_dir):
     app_state = Mock()
     app_state.network_session = None
     settings_service = _DummySettingsService()
-    service = PluginCatalogService(app_state, settings_service, temp_dir)
+    service = CatalogService(app_state, settings_service, temp_dir)
     catalog = service.load_catalog()
     assert service.is_loaded() is False
     assert catalog == {}
@@ -324,7 +324,7 @@ def test_plugin_catalog_service_uses_in_memory_cache(temp_dir):
     app_state = Mock()
     app_state.network_session = None
     settings_service = _DummySettingsService()
-    service = PluginCatalogService(app_state, settings_service, temp_dir)
+    service = CatalogService(app_state, settings_service, temp_dir)
     service._catalog = {"plugins": [{"id": "cached_plugin", "name": "Cached"}]}
     service._catalog_loaded_at = time.time()
 
@@ -341,7 +341,7 @@ def test_catalog_skips_malformed_records_and_preserves_themes_on_partial_refresh
     response = Mock()
     response.json.return_value = {"plugins": [None, 123, {"id": "sample", "tags": "tool", "relations": None}]}
     app_state.network_session.get.side_effect = [response, OSError("Offline")]
-    service = PluginCatalogService(app_state, _DummySettingsService(), temp_dir)
+    service = CatalogService(app_state, _DummySettingsService(), temp_dir)
     service._catalog = {"themes": [None, {"id": "retained", "tags": None}]}
 
     service.refresh_catalog()
