@@ -1336,7 +1336,7 @@
   "diagnostics": {
     "button": "Diagnostics",
     "tooltip": "Check selected mods, planned file changes, DATA impact, and conflicts before launch.",
-    "title": "Mod Diagnostics (BETA)",
+    "title": "Mod Diagnostics",
     "mods": "Mods for diagnostics",
       "running": "Building diagnostics...",
       "run_actual_analysis": "Analyze Actual Launch Result",

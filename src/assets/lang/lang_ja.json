@@ -1328,7 +1328,7 @@
   "diagnostics": {
     "button": "診断",
     "tooltip": "起動前に、選択した mod、予定されるファイル変更、DATA への影響、競合を確認します。",
-    "title": "Mod 診断 (BETA)",
+    "title": "Mod 診断",
     "mods": "診断対象の Mod",
       "running": "診断を作成中...",
       "run_actual_analysis": "実際の起動結果を解析",

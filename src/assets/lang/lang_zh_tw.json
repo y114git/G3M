@@ -1328,7 +1328,7 @@
   "diagnostics": {
     "button": "診斷",
     "tooltip": "啟動前檢查已選模組、計畫的檔案變更、DATA 影響和衝突。",
-    "title": "模組診斷 (BETA)",
+    "title": "模組診斷",
     "mods": "用於診斷的模組",
       "running": "正在產生診斷...",
       "run_actual_analysis": "分析實際啟動結果", "run_actual_analysis_tooltip": "在隔離的遊戲副本中套用所選步驟，無須啟動遊戲即可檢查準確結果。",

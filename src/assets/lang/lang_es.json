@@ -1328,7 +1328,7 @@
   "diagnostics": {
     "button": "Diagnóstico",
     "tooltip": "Comprueba mods seleccionados, cambios de archivos previstos, impacto DATA y conflictos antes de iniciar.",
-    "title": "Diagnóstico de mods (BETA)",
+    "title": "Diagnóstico de mods",
     "mods": "Mods para diagnóstico",
       "running": "Creando diagnóstico...",
       "run_actual_analysis": "Analizar el resultado real del inicio",

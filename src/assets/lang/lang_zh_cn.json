@@ -1328,7 +1328,7 @@
   "diagnostics": {
     "button": "诊断",
     "tooltip": "启动前检查已选模组、计划的文件更改、DATA 影响和冲突。",
-    "title": "模组诊断 (BETA)",
+    "title": "模组诊断",
     "mods": "用于诊断的模组",
       "running": "正在生成诊断...",
       "run_actual_analysis": "分析实际启动结果", "run_actual_analysis_tooltip": "在隔离的游戏副本中应用所选步骤，无需启动游戏即可检查准确结果。",

@@ -1328,7 +1328,7 @@
   "diagnostics": {
     "button": "진단",
     "tooltip": "실행 전에 선택한 모드, 예정된 파일 변경, DATA 영향, 충돌을 확인합니다.",
-    "title": "모드 진단 (BETA)",
+    "title": "모드 진단",
     "mods": "진단할 모드",
       "running": "진단 생성 중...",
       "run_actual_analysis": "실제 실행 결과 분석", "run_actual_analysis_tooltip": "격리된 게임 복사본에 단계를 적용하여 게임 실행 없이 정확한 결과를 확인합니다.",
