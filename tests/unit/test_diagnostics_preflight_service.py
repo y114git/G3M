@@ -11,7 +11,6 @@ from services.diagnostics.preflight_service import (
     DiagnosticsPreflightService,
     PreflightFileChange,
     PreflightReport,
-    PreflightResourceChange,
     PreflightStepResult,
     export_preflight_report,
 )
@@ -54,11 +53,6 @@ def _report() -> PreflightReport:
         cancelled=False,
         duration_seconds=1.25,
         steps=(PreflightStepResult("group", 1, ("mod_a",), True, 0.5),),
-        resources=(
-            PreflightResourceChange(
-                "group", 1, "File", "changed", "code.gml", ("mod_a",)
-            ),
-        ),
         files=(
             PreflightFileChange("game/data.win", "modified", 10, 12, "before", "after"),
         ),
@@ -100,7 +94,7 @@ def test_preflight_report_serialization_is_deterministic():
     report = _report()
 
     assert report.to_dict() == report.to_dict()
-    assert report.to_dict()["resources"][0]["name"] == "code.gml"
+    assert report.to_dict()["files"][0]["relative_path"] == "game/data.win"
 
 
 def test_preflight_export_writes_equivalent_json_and_safe_html(tmp_path):

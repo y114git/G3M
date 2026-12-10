@@ -40,18 +40,6 @@ class PreflightStepResult:
 
 
 @dataclass(frozen=True)
-class PreflightResourceChange:
-    section_id: str
-    step_index: int
-    resource_type: str
-    operation: str
-    name: str
-    mod_ids: tuple[str, ...] = ()
-    files: tuple[str, ...] = ()
-    details: str = ""
-
-
-@dataclass(frozen=True)
 class PreflightFileChange:
     relative_path: str
     operation: str
@@ -70,7 +58,6 @@ class PreflightReport:
     cancelled: bool
     duration_seconds: float
     steps: tuple[PreflightStepResult, ...] = ()
-    resources: tuple[PreflightResourceChange, ...] = ()
     files: tuple[PreflightFileChange, ...] = ()
     issues: tuple[str, ...] = ()
     conflict_count: int = 0
@@ -92,15 +79,6 @@ def _report_html(report: PreflightReport) -> str:
         f"<td>{esc(', '.join(item.mod_ids))}</td><td>{yes_no(item.success)}</td>"
         f"<td>{esc(item.duration_seconds)}</td><td>{esc(item.error)}</td></tr>"
         for item in report.steps
-    )
-    resource_rows = "".join(
-        "<tr>"
-        f"<td>{esc(item.section_id)}</td><td>{item.step_index}</td>"
-        f"<td>{esc(item.resource_type)}</td><td>{esc(item.operation)}</td>"
-        f"<td>{esc(item.name)}</td><td>{esc(', '.join(item.mod_ids))}</td>"
-        f"<td>{esc(', '.join(item.files))}</td><td><pre>{esc(item.details)}</pre></td>"
-        "</tr>"
-        for item in report.resources
     )
     file_rows = "".join(
         "<tr>"
@@ -128,7 +106,6 @@ th{{background:#eee;position:sticky;top:0}}code{{overflow-wrap:anywhere}}
 </style></head><body><h1>{title}</h1>
 <div class="summary"><b>{esc(tr("problems.report.success"))}: {yes_no(report.success)}</b><b>{esc(tr("problems.report.cancelled"))}: {yes_no(report.cancelled)}</b><b>{esc(tr("problems.report.conflicts"))}: {report.conflict_count}</b><b>{esc(tr("problems.report.duration"))}: {report.duration_seconds:.2f} s</b></div>
 <h2>{esc(tr("problems.report.steps"))}</h2><table><thead>{head("col_section", "col_step", "col_mods", "col_success", "col_duration", "col_error")}</thead><tbody>{step_rows}</tbody></table>
-<h2>{esc(tr("problems.report.resources"))}</h2><table><thead>{head("col_section", "col_step", "col_type", "col_operation", "col_name", "col_mods", "col_files", "col_details")}</thead><tbody>{resource_rows}</tbody></table>
 <h2>{esc(tr("problems.report.files"))}</h2><table><thead>{head("col_path", "col_operation", "col_section", "col_step", "col_mods", "col_before", "col_after", "col_before_hash", "col_after_hash")}</thead><tbody>{file_rows}</tbody></table>
 <h2>{esc(tr("problems.report.issues"))}</h2><ul>{issues}</ul></body></html>"""
 
