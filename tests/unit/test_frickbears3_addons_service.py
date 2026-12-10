@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from services.frickbears3_addons_service import Frickbears3AddonsService
 
 
@@ -40,8 +42,7 @@ def test_frickbears3_service_detects_single_root_addon_layout(tmp_path):
     inspection = service.inspect_extracted_archive(str(extract_dir))
 
     assert inspection.eligible is True
-    assert inspection.layout == "single_root"
-    assert inspection.guard_root_dirs == [str(guard_root)]
+    assert inspection.entries == [("addons", "Goomba", str(guard_root))]
 
 
 def test_frickbears3_service_detects_flat_root_addon_layout(tmp_path):
@@ -52,8 +53,7 @@ def test_frickbears3_service_detects_flat_root_addon_layout(tmp_path):
     inspection = service.inspect_extracted_archive(str(extract_dir))
 
     assert inspection.eligible is True
-    assert inspection.layout == "flat_root"
-    assert inspection.guard_root_dirs == [str(extract_dir)]
+    assert inspection.entries == [("addons", "Blox", str(extract_dir))]
 
 
 def test_frickbears3_service_rejects_weak_signature(tmp_path):
@@ -107,7 +107,98 @@ def test_frickbears3_service_converts_addon_archive_to_g3m_mod(tmp_path):
 
 def test_frickbears3_addon_config_gets_the_fb_addon_tag():
     config = Frickbears3AddonsService._build_config_data(
-        "Goomba", {"tags": ["Translation", "tag_1", "FB Addon"]}
+        "Goomba", {"tags": ["Translation", "tag_1", "FB Addon"]}, ["addons"]
     )
 
     assert config["tags"] == ["FB-Addon", "textedit", "other"]
+
+
+def _inspect(extract_dir: Path, archive: str = "mod.zip") -> list[tuple[str, str]] | None:
+    inspection = Frickbears3AddonsService().inspect_extracted_archive(
+        str(extract_dir), source_file_path=archive, game_known=True
+    )
+    return [(kind, name) for kind, name, _ in inspection.entries] if inspection.eligible else None
+
+
+def _write_skin(root: Path) -> None:
+    _write_text(root / "data.txt", '{"Name": "Skin"}')
+    _write_bytes(root / "sprites" / "portrait.png")
+
+
+def _write_office(root: Path) -> None:
+    _write_bytes(root / "wall_front.png")
+    _write_bytes(root / "cameras" / "cam01.png")
+
+
+def test_guards_skins_and_offices_install_from_one_archive_with_a_wrapper_and_a_readme(tmp_path):
+    pack = tmp_path / "extract" / "Pack"
+    _write_guard_layout(pack / "Addons" / "Mario (Alt)", full_name="Mario Mario")
+    _write_skin(pack / "skins" / "01_Golden")
+    _write_skin(pack / "skins" / "91_Last")
+    _write_office(pack / "offices" / "Castle")
+    _write_text(pack / "README.txt", "copy these")
+    _write_bytes(pack / "Thumbs.db")
+
+    result = Path(
+        Frickbears3AddonsService().convert_extracted_archive(
+            str(tmp_path / "extract"), str(tmp_path / "mods"), gamebanana_metadata={"name": "Pack"}
+        )
+    )
+
+    assert (result / "addons" / "Mario (Alt)" / "icon.png").is_file()  # the game uses the folder name as the guard's name
+    assert (result / "skins" / "01_Golden" / "sprites" / "portrait.png").is_file()
+    assert (result / "skins" / "91_Last" / "data.txt").is_file()
+    assert (result / "offices" / "Castle" / "cameras" / "cam01.png").is_file()
+    config = json.loads((result / "mod_config.json").read_text("utf-8"))
+    assert [entry["target"] for entry in config["files"]] == [
+        "${game_data_path}/addons/",
+        "${game_data_path}/offices/",
+        "${game_data_path}/skins/",
+    ]
+
+
+def test_a_skin_and_an_office_install_without_their_content_folder(tmp_path):
+    _write_skin(tmp_path / "skin" / "07_Foxy")
+    _write_office(tmp_path / "office")
+    _write_skin(tmp_path / "loose")
+
+    assert _inspect(tmp_path / "skin") == [("skins", "07_Foxy")]
+    assert _inspect(tmp_path / "office", "castle.zip") == [("offices", "castle")]
+    assert _inspect(tmp_path / "loose", "07_foxy.zip") == [("skins", "07_foxy")]
+
+
+@pytest.mark.parametrize("name", ["Golden", "00_Golden", "92_Golden", "1_Golden", "01_"])
+def test_a_skin_the_game_cannot_number_needs_manual_installation(tmp_path, name):
+    _write_skin(tmp_path / "skins" / name)
+
+    assert _inspect(tmp_path) is None
+
+
+def test_archives_that_would_install_only_partly_need_manual_installation(tmp_path):
+    for case in ("data", "broken", "variants"):
+        _write_skin(tmp_path / case / "A" / "01_Golden")
+    _write_bytes(tmp_path / "data" / "data.win")
+    _write_bytes(tmp_path / "broken" / "addons" / "Empty Guard" / "notes.txt")
+    _write_skin(tmp_path / "variants" / "B" / "01_golden")
+
+    assert _inspect(tmp_path / "data") is None
+    assert _inspect(tmp_path / "broken") is None
+    assert _inspect(tmp_path / "variants") is None
+
+
+@pytest.mark.parametrize(("full_name", "folder"), [("..", "mod"), ("Mr. X.", "Mr. X"), ("a/../b", "a..b")])
+def test_the_name_a_loose_guard_declares_stays_inside_the_addons_folder(tmp_path, full_name, folder):
+    _write_guard_layout(tmp_path, full_name=full_name)
+
+    assert _inspect(tmp_path) == [("addons", folder)]
+
+
+def test_weak_signs_count_only_when_the_archive_is_for_frickbears3(tmp_path):
+    _write_bytes(tmp_path / "skin" / "01_Forest" / "sprites" / "tree.png")
+    _write_bytes(tmp_path / "office" / "tv.png")
+    _write_bytes(tmp_path / "office" / "cameras" / "cam01.png")
+    service = Frickbears3AddonsService()
+
+    for case in ("skin", "office"):
+        assert not service.inspect_extracted_archive(str(tmp_path / case)).eligible
+        assert service.inspect_extracted_archive(str(tmp_path / case), game_known=True).eligible

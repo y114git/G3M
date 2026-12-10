@@ -1,6 +1,7 @@
 """Regression tests for local mod imports."""
 
 import json
+import shutil
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -286,3 +287,25 @@ def test_mixed_imports_install_known_mods_before_one_manual_batch(tmp_path, monk
     assert controller._importing is False
     assert controller._import_queue == []
     assert controller._manual_import_batches == []
+
+
+@pytest.mark.parametrize("packed", [False, True], ids=["folder", "zip"])
+def test_a_dropped_frickbears3_skin_is_installed_without_manual_installation(tmp_path, packed):
+    source = tmp_path / "01_Golden"
+    (source / "sprites").mkdir(parents=True)
+    (source / "sprites" / "portrait.png").write_bytes(b"x")
+    (source / "data.txt").write_text('{"Name": "Golden"}', encoding="utf-8")
+    if packed:
+        source = shutil.make_archive(str(tmp_path / "skin"), "zip", tmp_path, "01_Golden")
+    mods_dir = tmp_path / "mods"
+    controller = ModImportExportController(
+        SimpleNamespace(mods_dir=str(mods_dir)), SimpleNamespace(), SimpleNamespace()
+    )
+    controller._refresh_mod_list = Mock()
+    controller._safe_show_information = Mock()
+
+    assert controller._is_automatic_mod_source(str(source))
+    controller._install_mod_from_file(str(source))
+
+    assert (mods_dir / "01_Golden" / "skins" / "01_Golden" / "sprites" / "portrait.png").is_file()
+    controller._refresh_mod_list.assert_called_once()

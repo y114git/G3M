@@ -483,7 +483,9 @@ class UseWorker(ManagedQThread):
             from services.frickbears3_addons_service import Frickbears3AddonsService
 
             inspection = Frickbears3AddonsService().inspect_extracted_archive(
-                extract_dir
+                extract_dir,
+                source_file_path=self._file_path,
+                game_known=bool(game),
             )
             return inspection.eligible
         except Exception as e:
@@ -518,6 +520,7 @@ class UseWorker(ManagedQThread):
                 self._mods_dir,
                 source_file_path=self._file_path,
                 gamebanana_metadata=gb_metadata or None,
+                game_known=bool((gb_metadata or {}).get("game") or self._metadata.get("game")),
             )
             return bool(result)
         except Exception as e:

@@ -213,6 +213,25 @@ class ModImportExportController:
                         )
                     return
                 config_path_to_read = os.path.join(content_path, MOD_CONFIG_FILENAME)
+                if not os.path.exists(config_path_to_read) and self._is_frickbears3_content(
+                    file_path, temp_dir
+                ):
+                    from services.frickbears3_addons_service import (
+                        Frickbears3AddonsService,
+                    )
+
+                    Frickbears3AddonsService().convert_extracted_archive(
+                        temp_dir,
+                        self.app_state.mods_dir,
+                        source_file_path=file_path,
+                        game_known=self._frickbears3_selected(),
+                    )
+                    self._refresh_mod_list()
+                    self._safe_show_information(
+                        tr("dialogs.success"),
+                        tr("status.mod_imported_success"),
+                    )
+                    return
                 if os.path.exists(config_path_to_read):
                     raw_bytes = read_mod_config_bytes(config_path_to_read)
                     config = migrate_legacy_config_bytes(
@@ -562,7 +581,9 @@ class ModImportExportController:
                     or path.resolve().is_relative_to(destination)
                 ]
 
-            shutil.copytree(file_path, temp_dir, dirs_exist_ok=True, ignore=ignore_links)
+            # Kept under its own name, as in an archive: some games read the folder name.
+            folder = os.path.join(temp_dir, os.path.basename(os.path.normpath(file_path)))
+            shutil.copytree(file_path, folder, dirs_exist_ok=True, ignore=ignore_links)
             return unwrap_single_directory_chain(temp_dir)
         try:
             extract_archive(file_path, temp_dir)
@@ -584,9 +605,20 @@ class ModImportExportController:
                 return os.path.isdir(content_path) and (
                     bool(find_deltamod_info_file(content_path))
                     or os.path.isfile(os.path.join(content_path, MOD_CONFIG_FILENAME))
+                    or self._is_frickbears3_content(file_path, temp_dir)
                 )
         except Exception:
             return False
+
+    def _frickbears3_selected(self) -> bool:
+        return getattr(getattr(self.app_state, "game_mode", None), "game_id", "") == "frickbears3"
+
+    def _is_frickbears3_content(self, file_path: str, extract_dir: str) -> bool:
+        from services.frickbears3_addons_service import Frickbears3AddonsService
+
+        return Frickbears3AddonsService().inspect_extracted_archive(
+            extract_dir, source_file_path=file_path, game_known=self._frickbears3_selected()
+        ).eligible
 
     def _show_manual_import_batch(self, file_paths: list[str]) -> None:
         temp_dir = tempfile.mkdtemp(prefix="g3m_manual_import_")

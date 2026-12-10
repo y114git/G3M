@@ -112,6 +112,8 @@ class SupportPackageService:
         config = getattr(self.app_state, "local_config", {})
         for name, game_id, directory in (
             ("Frickbears3 addons", "frickbears3", "addons"),
+            ("Frickbears3 skins", "frickbears3", "skins"),
+            ("Frickbears3 offices", "frickbears3", "offices"),
             ("Pizza Tower towers", "pizzatower", "towers"),
         ):
             game = get_game(game_id)

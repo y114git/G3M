@@ -21,6 +21,8 @@ def test_special_appdata_roots_use_configured_game_data_folders(tmp_path):
     frick_data = tmp_path / "frick_data"
     pizza_data = tmp_path / "pizza_data"
     (frick_data / "addons").mkdir(parents=True)
+    (frick_data / "skins").mkdir()
+    (frick_data / "offices").mkdir()
     (pizza_data / "towers").mkdir(parents=True)
     state = _state()
     state.local_config.update(
@@ -34,6 +36,8 @@ def test_special_appdata_roots_use_configured_game_data_folders(tmp_path):
 
     assert roots == [
         ("Frickbears3 addons", (frick_data / "addons").resolve()),
+        ("Frickbears3 skins", (frick_data / "skins").resolve()),
+        ("Frickbears3 offices", (frick_data / "offices").resolve()),
         ("Pizza Tower towers", (pizza_data / "towers").resolve()),
     ]
 
