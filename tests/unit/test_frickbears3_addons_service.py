@@ -204,6 +204,20 @@ def test_a_dropped_guard_folder_keeps_its_name(tmp_path):
     assert _inspect(tmp_path / "Mr. Mario", str(tmp_path / "Mr. Mario")) == [("addons", "Mr. Mario")]
 
 
+def test_a_dropped_addons_folder_takes_short_guards(tmp_path):
+    _write_text(tmp_path / "addons" / "Minimal" / "extras_info.txt", "{}")
+    _write_bytes(tmp_path / "addons" / "Minimal" / "icon.png")
+
+    assert _inspect(tmp_path / "addons", str(tmp_path / "addons")) == [("addons", "Minimal")]
+
+
+def test_loose_guard_files_beside_content_folders_need_manual_installation(tmp_path):
+    _write_guard_layout(tmp_path)
+    _write_skin(tmp_path / "skins" / "07_Foxy")
+
+    assert _inspect(tmp_path) is None
+
+
 def test_weak_signs_count_only_when_the_archive_is_for_frickbears3(tmp_path):
     _write_bytes(tmp_path / "skin" / "01_Forest" / "sprites" / "tree.png")
     _write_bytes(tmp_path / "office" / "tv.png")

@@ -101,6 +101,8 @@ class Frickbears3AddonsService:
             path, container, name = pending.pop()
             kind = self._content_kind(path, name, container, game_known)
             if kind:
+                if path == extract_dir and any(child.casefold() in _CONTENT_DIRS for child in os.listdir(path)):
+                    return Frickbears3AddonsInspection(False, reason="Archive mixes loose files with content folders")
                 if path == extract_dir and not is_folder:
                     name = self._loose_folder_name(path, kind, archive_name)
                 entries.append((kind, name, path))
@@ -108,7 +110,7 @@ class Frickbears3AddonsService:
             children = sorted(os.listdir(path))
             if container and children:
                 return Frickbears3AddonsInspection(False, reason=f"Folder is not valid in {container}: {name}")
-            own_name = name.casefold() if path != extract_dir else ""
+            own_name = name.casefold() if path != extract_dir or is_folder else ""
             for child in children:
                 child_path = os.path.join(path, child)
                 if child.casefold() in _SYSTEM_FILES or child == "__MACOSX":
