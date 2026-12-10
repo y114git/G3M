@@ -1254,8 +1254,10 @@ class AppWindow(QWidget):
             if not self.isMinimized():
                 self._schedule_window_layout_refresh(220)
 
-    def _on_application_state_changed(self, _state):
+    def _on_application_state_changed(self, state):
         self._sync_background_audio_focus()
+        if state == Qt.ApplicationState.ApplicationActive:
+            self.remote_install_service.poll_on_activation()
 
     def _widget_belongs_to_window(self, widget: Any) -> bool:
         seen = set()

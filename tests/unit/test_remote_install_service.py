@@ -277,3 +277,26 @@ def test_pairing_back_to_the_first_account_does_not_revive_its_old_poll(service)
             service._fetch(first)
 
     assert service._busy
+
+
+def test_coming_to_the_front_polls_at_most_once_per_gap(service, monkeypatch):
+    service._timer.start()
+    clock = [1000.0]
+    monkeypatch.setattr(remote_install_service.time, "monotonic", lambda: clock[0])
+
+    with patch.object(service, "_fetch"), patch.object(remote_install_service.threading, "Thread") as thread:
+        service.poll_on_activation()
+        service._busy = False
+        clock[0] += remote_install_service.ACTIVATION_POLL_GAP_S - 1
+        service.poll_on_activation()
+        clock[0] += 1
+        service.poll_on_activation()
+
+    assert thread.call_count == 2
+
+
+def test_coming_to_the_front_does_not_poll_without_a_pairing(service):
+    with patch.object(service, "poll") as poll:
+        service.poll_on_activation()
+
+    poll.assert_not_called()

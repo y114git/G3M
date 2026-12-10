@@ -2,6 +2,7 @@
 
 import logging
 import threading
+import time
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
@@ -16,6 +17,8 @@ logger = logging.getLogger(__name__)
 APP_IDS = ("G3M", "GameMakerModManager")
 CONFIG_KEY = "gb_remote_install"
 POLL_INTERVAL_MS = 60_000
+# A mod is usually sent from the browser right before the user switches back to G3M, so that switch polls at once.
+ACTIVATION_POLL_GAP_S = 10
 
 
 class RemoteInstallService(QObject):
@@ -27,6 +30,7 @@ class RemoteInstallService(QObject):
         self.settings_service = settings_service
         self._busy = False
         self._rejected: set[str] = set()
+        self._last_poll = 0.0
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_INTERVAL_MS)
         self._timer.timeout.connect(self.poll)
@@ -50,12 +54,18 @@ class RemoteInstallService(QObject):
         self._rejected.clear()
         self.start()
 
+    def poll_on_activation(self) -> None:
+        """Poll when G3M comes to the front, at most once per ACTIVATION_POLL_GAP_S."""
+        if self._timer.isActive() and time.monotonic() - self._last_poll >= ACTIVATION_POLL_GAP_S:
+            self.poll()
+
     def poll(self) -> None:
         credentials = self.app_state.local_config.get(CONFIG_KEY)
         if len(self._rejected) == len(APP_IDS) or not credentials:
             self._timer.stop()
         elif not self._busy:
             self._busy = True
+            self._last_poll = time.monotonic()
             threading.Thread(target=self._fetch, args=(credentials,), daemon=True).start()
 
     def _fetch(self, credentials: dict) -> None:
