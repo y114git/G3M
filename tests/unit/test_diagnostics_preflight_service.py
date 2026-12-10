@@ -15,6 +15,7 @@ from services.diagnostics.preflight_service import (
     PreflightStepResult,
     export_preflight_report,
 )
+from services.localization_service import tr
 from services.mod_operation_executor import (
     ModOperationCancelledError,
     ModOperationExecutionError,
@@ -178,7 +179,7 @@ def test_preflight_stages_a_custom_target_without_writing_it(tmp_path):
 
     assert report.success is True
     assert not custom_target.exists()
-    assert any("Custom targets are staged in isolation" in issue for issue in report.issues)
+    assert tr("problems.diag.analysis_custom_targets") in report.issues
     assert any(change.relative_path.startswith("custom/") for change in report.files)
 
 

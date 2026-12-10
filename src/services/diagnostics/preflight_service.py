@@ -24,7 +24,7 @@ from services.mod_operation_support import create_g3mtool_merger, create_g3mtool
 from utils.mod.archive import ArchiveVirtualPath
 from utils.mod.filesystem import DirectoryTraversalError, iter_directory_tree
 from utils.mod.operation_plan import ModOperationPlan, PlannedModOperation
-from utils.problem_text import describe_finding
+from utils.problem_text import describe_finding, friendly_tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +104,7 @@ def _report_html(report: PreflightReport) -> str:
     )
     file_rows = "".join(
         "<tr>"
-        f"<td>{esc(item.relative_path)}</td><td>{esc(item.operation)}</td>"
+        f"<td>{esc(item.relative_path)}</td><td>{esc(tr('diagnostics.actual_op_' + item.operation))}</td>"
         f"<td>{esc(item.section_id)}</td><td>{esc(item.step_index)}</td>"
         f"<td>{esc(', '.join(item.mod_ids))}</td>"
         f"<td>{esc(item.before_size)}</td><td>{esc(item.after_size)}</td>"
@@ -172,7 +172,8 @@ def _snapshot_files(root: Path, label: str) -> tuple[dict[str, tuple[int, str]],
             try:
                 snapshot[relative] = (path.stat().st_size, _file_digest(path))
             except OSError as error:
-                errors.append(f"Cannot inspect {relative}: {error}")
+                logger.warning("Cannot inspect %s: %s", relative, error)
+                errors.append(tr("problems.diag.analysis_cannot_inspect", file=relative))
     return snapshot, errors
 
 
@@ -273,7 +274,7 @@ class DiagnosticsPreflightService:
                         if not target.exists():
                             shutil.copy2(path, target)
             except DirectoryTraversalError as error:
-                raise ModOperationExecutionError(str(error)) from error
+                raise ModOperationExecutionError(str(error), tr("problems.diag.analysis_stage_failed")) from error
         elif not destination.exists():
             shutil.copy2(source, destination)
 
@@ -337,7 +338,7 @@ class DiagnosticsPreflightService:
             return PreflightReport(False, False, time.monotonic() - started, issues=tuple(issues))
         game_root = Path(game_path)
         if not game_root.is_dir():
-            return PreflightReport(False, False, time.monotonic() - started, issues=(f"game path does not exist: {game_root}",))
+            return PreflightReport(False, False, time.monotonic() - started, issues=(tr("problems.diag.analysis_game_missing", folder=game_root),))
 
         def emit(value: int, message: str) -> None:
             if progress:
@@ -361,13 +362,12 @@ class DiagnosticsPreflightService:
                 )
                 for operation in plan.operations
             ):
-                issues.append(
-                    "Custom targets are staged in isolation; launch will use their exact configured paths."
-                )
+                issues.append(tr("problems.diag.analysis_custom_targets"))
             try:
                 staged_plan = self._stage_inputs(plan, root_pairs)
-            except ModOperationExecutionError as error:
-                return PreflightReport(False, False, time.monotonic() - started, issues=(*issues, str(error)))
+            except (ModOperationExecutionError, OSError) as error:
+                logger.error("Preflight staging failed: %s", error)
+                return PreflightReport(False, False, time.monotonic() - started, issues=(*issues, tr("problems.diag.analysis_stage_failed")))
 
             executor = ModOperationExecutor(
                 temporary / "journal", patcher=self._patcher, merger=self._merger
@@ -405,7 +405,7 @@ class DiagnosticsPreflightService:
                     if self._cancelled or isinstance(error, ModOperationCancelledError):
                         return PreflightReport(False, True, time.monotonic() - started, tuple(steps), files=tuple(files), issues=tuple(issues))
                     logger.error("Preflight step failed: %s", error)
-                    shown = error.user_message or str(error)
+                    shown = error.user_message or friendly_tool_error(str(error))
                     steps.append(PreflightStepResult(section, operation.index, mod_ids, False, time.monotonic() - step_started, shown))
                     return PreflightReport(False, False, time.monotonic() - started, tuple(steps), files=tuple(files), issues=(*issues, shown))
                 after, errors = self._snapshot_roots(root_pairs)

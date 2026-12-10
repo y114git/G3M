@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import html
 import logging
 import os
 import tempfile
@@ -10,12 +11,13 @@ import zipfile
 from collections import defaultdict
 from collections.abc import Iterable
 from contextlib import ExitStack
+from dataclasses import replace
 from multiprocessing import Process
 from pathlib import Path
 from typing import Any, cast
 
 from PyQt6.QtCore import QSignalBlocker, Qt, QUrl, pyqtSignal
-from PyQt6.QtGui import QCloseEvent, QDesktopServices
+from PyQt6.QtGui import QCloseEvent, QColor, QDesktopServices
 from PyQt6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -24,7 +26,6 @@ from PyQt6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLayoutItem,
-    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QProgressBar,
@@ -50,6 +51,7 @@ from services.localization_service import tr
 from services.mod_diagnostics_service import (
     DataImpact,
     DiagnosticsReport,
+    DiagnosticsSummary,
     ModDiagnosticsService,
 )
 from services.mod_operation_support import collect_profile_operation_inputs
@@ -66,11 +68,13 @@ from ui.utils.ui_utils import UIAnimator
 from utils.mod.operation_plan import (
     ModOperationPlan,
     ModPathContext,
+    PlanFinding,
     build_profile_operation_plan,
 )
 from utils.mod.utils import get_mod_id, get_mod_name
 from utils.native_integration import get_save_file_name
 from utils.path_utils import resolve_execution_runtime, resolve_game_executable
+from utils.problem_text import describe_finding
 
 MAX_G3MPATCH_PREVIEW_BYTES = 100 * 1024 * 1024
 logger = logging.getLogger(__name__)
@@ -103,21 +107,27 @@ class DiagnosticsWorker(ManagedQThread):
             dict[str, ModPathContext],
         ]
         | None = None,
+        findings: tuple[PlanFinding, ...] = (),
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._service = service
         self._operation_inputs = operation_inputs
+        self._findings = findings
 
     def run(self) -> None:
         if self._operation_inputs is None:
             self.result_ready.emit(
-                self._service.unavailable_report(tr("problems.diag.config_unavailable_text"))
+                self._service.findings_report(self._findings) if self._findings else DiagnosticsReport(DiagnosticsSummary(), (), (), ())
             )
             return
         configs, steps, contexts = self._operation_inputs
-        with hold_mods(configs):
-            report = self._service.build_operation_report(configs, steps, contexts)
+        try:
+            with hold_mods(configs):
+                report = self._service.build_operation_report(configs, steps, contexts)
+        except Exception as error:
+            logger.error("Diagnostics failed: %s", error, exc_info=True)
+            report = self._service.unavailable_report(tr("problems.diag.config_unavailable_text"))
         self.result_ready.emit(report)
 
 
@@ -182,6 +192,9 @@ class ModDiagnosticsDialog(DynamicDialog):
         self._current_audio_path = ""
         self._report: DiagnosticsReport | None = None
         self._worker: DiagnosticsWorker | None = None
+        self._analysis_pending = False
+        self._tree_columns: dict[QTreeWidget, tuple[str, ...]] = {}
+        self._input_findings: tuple[PlanFinding, ...] = ()
         self._preflight_report: PreflightReport | None = None
         self._preflight_worker: DiagnosticsPreflightWorker | None = None
         self.setWindowTitle(tr("diagnostics.title"))
@@ -214,6 +227,8 @@ class ModDiagnosticsDialog(DynamicDialog):
 
         self._summary_row = QGridLayout()
         self._summary_row.setHorizontalSpacing(12)
+        for column in range(3):
+            self._summary_row.setColumnStretch(column, 1)
         self._summary_row.setVerticalSpacing(4)
         self._summary_labels: dict[str, QLabel] = {}
         for index, (key, text_key) in enumerate(
@@ -223,15 +238,16 @@ class ModDiagnosticsDialog(DynamicDialog):
                 ("modified_files", "diagnostics.summary_modified"),
                 ("conflicts", "diagnostics.summary_conflicts"),
                 ("data_files", "diagnostics.summary_data"),
-                ("deep_analyzable_data_files", "diagnostics.summary_deep"),
                 ("issues", "diagnostics.summary_issues"),
             )
         ):
             label = QLabel(tr(text_key, count=0))
             label.setObjectName(f"diagnostics_summary_{key}")
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setWordWrap(True)
+            label.setToolTip(tr(f"diagnostics.tip_summary_{key}"))
             self._summary_labels[key] = label
-            self._summary_row.addWidget(label, index // 4, index % 4)
+            self._summary_row.addWidget(label, index // 3, index % 3)
         main.addLayout(self._summary_row)
 
         self._preflight_controls = QVBoxLayout()
@@ -301,13 +317,6 @@ class ModDiagnosticsDialog(DynamicDialog):
         self._overview = QTextEdit()
         self._overview.setReadOnly(True)
         self._file_tree = QTreeWidget()
-        self._file_tree.setHeaderLabels(
-            [
-                tr("diagnostics.column_target"),
-                tr("diagnostics.column_operation"),
-                tr("diagnostics.column_mod"),
-            ]
-        )
         self._prepare_tree(self._file_tree)
         self._data_tab = QWidget()
         data_layout = QVBoxLayout(self._data_tab)
@@ -327,13 +336,6 @@ class ModDiagnosticsDialog(DynamicDialog):
         self._resource_filter_scroll.setWidget(self._resource_filter_host)
         data_layout.addWidget(self._resource_filter_scroll)
         self._data_tree = QTreeWidget()
-        self._data_tree.setHeaderLabels(
-            [
-                tr("diagnostics.column_target"),
-                tr("diagnostics.column_operation"),
-                tr("diagnostics.column_mod"),
-            ]
-        )
         self._prepare_tree(self._data_tree)
         data_layout.addWidget(self._data_tree, 1)
         self._preview_compare_panel = QTextEdit()
@@ -373,47 +375,11 @@ class ModDiagnosticsDialog(DynamicDialog):
         )
         self._tabs.addTab(self._issues_list, tr("diagnostics.tab_issues"))
         self._preflight_steps_tree = QTreeWidget()
-        self._preflight_steps_tree.setHeaderLabels(
-            [
-                tr("diagnostics.column_step"),
-                tr("diagnostics.column_mod"),
-                tr("diagnostics.column_status"),
-            ]
-        )
-        self._prepare_tree(self._preflight_steps_tree)
-        self._preflight_resources_tab = QWidget()
-        actual_resources_layout = QVBoxLayout(self._preflight_resources_tab)
-        actual_resources_layout.setContentsMargins(0, 0, 0, 0)
-        self._preflight_search = QLineEdit()
-        self._preflight_search.setPlaceholderText(
-            tr("diagnostics.search_actual_resources")
-        )
-        self._preflight_resources_tree = QTreeWidget()
-        self._preflight_resources_tree.setHeaderLabels(
-            [
-                tr("diagnostics.column_target"),
-                tr("diagnostics.column_operation"),
-                tr("diagnostics.column_mod"),
-            ]
-        )
-        self._prepare_tree(self._preflight_resources_tree)
-        self._preflight_search.textChanged.connect(self._filter_preflight_resources)
-        actual_resources_layout.addWidget(self._preflight_search)
-        actual_resources_layout.addWidget(self._preflight_resources_tree, 1)
+        self._prepare_tree(self._preflight_steps_tree, self._STEP_COLUMNS)
         self._preflight_files_tree = QTreeWidget()
-        self._preflight_files_tree.setHeaderLabels(
-            [
-                tr("diagnostics.column_target"),
-                tr("diagnostics.column_operation"),
-                tr("diagnostics.column_mod"),
-            ]
-        )
         self._prepare_tree(self._preflight_files_tree)
         self._tabs.addTab(
             self._preflight_steps_tree, tr("diagnostics.tab_actual_steps")
-        )
-        self._tabs.addTab(
-            self._preflight_resources_tab, tr("diagnostics.tab_actual_resources")
         )
         self._tabs.addTab(
             self._preflight_files_tree, tr("diagnostics.tab_actual_files")
@@ -432,29 +398,38 @@ class ModDiagnosticsDialog(DynamicDialog):
 
         self._file_tree.itemSelectionChanged.connect(self._show_selected_file)
         self._data_tree.itemSelectionChanged.connect(self._show_selected_data)
-        self._file_tree.itemDoubleClicked.connect(
+        self._file_tree.itemActivated.connect(
             lambda _item, _column: self._open_selected_file()
         )
-        self._data_tree.itemDoubleClicked.connect(
+        self._data_tree.itemActivated.connect(
             lambda _item, _column: self._open_selected_data()
         )
         self._issues_list.currentItemChanged.connect(self._show_selected_issue)
         self._preflight_steps_tree.itemSelectionChanged.connect(
             self._show_selected_preflight_step
         )
-        self._preflight_resources_tree.itemSelectionChanged.connect(
-            self._show_selected_preflight_resource
-        )
         self._preflight_files_tree.itemSelectionChanged.connect(
             self._show_selected_preflight_file
         )
 
-    @staticmethod
-    def _prepare_tree(tree: QTreeWidget) -> None:
+    _CHANGE_COLUMNS = ("target", "change", "mod")
+    _STEP_COLUMNS = ("step", "mod", "status")
+
+    def _prepare_tree(self, tree: QTreeWidget, columns: tuple[str, ...] = _CHANGE_COLUMNS) -> None:
         tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         tree.setTextElideMode(Qt.TextElideMode.ElideNone)
         cast(QHeaderView, tree.header()).setStretchLastSection(False)
         cast(QHeaderView, tree.header()).setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        self._tree_columns[tree] = columns
+        self._set_tree_headers(tree)
+
+    def _set_tree_headers(self, tree: QTreeWidget) -> None:
+        columns = self._tree_columns[tree]
+        tree.setHeaderLabels([tr(f"diagnostics.column_{'operation' if name == 'change' else name}") for name in columns])
+        header_item = tree.headerItem()
+        if header_item is not None:
+            for column, name in enumerate(columns):
+                header_item.setToolTip(column, tr(f"diagnostics.tip_column_{name}"))
 
     def _load_initial_mods(self) -> None:
         section_mods = self._initial_section_mods()
@@ -621,6 +596,7 @@ class ModDiagnosticsDialog(DynamicDialog):
         list[list[str]],
         dict[str, ModPathContext],
     ] | None:
+        self._input_findings = ()
         selected_by_id: dict[str, Any] = {}
         for mods in section_mods.values():
             for mod in mods:
@@ -661,6 +637,11 @@ class ModDiagnosticsDialog(DynamicDialog):
             runtime=runtime,
         )
         if inputs.findings:
+            names = {mod_id: get_mod_name(mod) or mod_id for mod_id, mod in selected_by_id.items()}
+            self._input_findings = tuple(
+                replace(finding, detail=names.get(finding.detail, finding.detail))
+                for finding in inputs.findings
+            )
             return None
         configs, contexts = inputs.configs, inputs.contexts
 
@@ -697,19 +678,27 @@ class ModDiagnosticsDialog(DynamicDialog):
 
     def _run_analysis(self) -> None:
         if self._worker and self._worker.isRunning():
+            self._analysis_pending = True
             return
+        self._analysis_pending = False
         self._refresh_mod_row_labels()
+        self._clear_preflight_result()
         self._set_busy(True)
         service = ModDiagnosticsService(self._app_state, self._mod_service)
         section_mods = self._selected_section_mods()
-        self._worker = DiagnosticsWorker(
-            service,
-            self._operation_report_inputs(section_mods),
-            self,
-        )
-        self._worker.result_ready.connect(self._on_report_ready)
-        self._worker.finished.connect(lambda: self._set_busy(False))
-        self._worker.start()
+        inputs = self._operation_report_inputs(section_mods)
+        worker = DiagnosticsWorker(service, inputs, self._input_findings, self)
+        self._worker = worker
+        worker.result_ready.connect(self._on_report_ready)
+        worker.finished.connect(lambda current=worker: self._on_analysis_finished(current))
+        worker.start()
+
+    def _on_analysis_finished(self, worker: DiagnosticsWorker) -> None:
+        if self._worker is worker:
+            self._worker = None
+        worker.deleteLater()
+        if self._analysis_pending:
+            self._run_analysis()
 
     def _selected_operation_plan(self) -> ModOperationPlan | None:
         selected_sections = self._selected_section_mods()
@@ -727,6 +716,9 @@ class ModDiagnosticsDialog(DynamicDialog):
             return
         self._clear_preflight_result()
         plan = self._selected_operation_plan()
+        if plan is None and self._input_findings:
+            self._preflight_phase.setText(describe_finding(self._input_findings[0]))
+            return
         if plan is None or not plan.operations:
             self._preflight_phase.set_localized_text("diagnostics.no_mods_selected")
             return
@@ -758,6 +750,7 @@ class ModDiagnosticsDialog(DynamicDialog):
         self._run_preflight_btn.setEnabled(False)
         self._cancel_preflight_btn.setEnabled(True)
         self._export_preflight_btn.setEnabled(False)
+        self._mods_scroll.setEnabled(False)
         UIAnimator.progress_to(self._preflight_progress, 0, self._app_state)
         self._preflight_phase.set_localized_text("diagnostics.actual_phase_staging")
         worker.start()
@@ -774,6 +767,7 @@ class ModDiagnosticsDialog(DynamicDialog):
             self._preflight_worker = None
         self._run_preflight_btn.setEnabled(True)
         self._cancel_preflight_btn.setEnabled(False)
+        self._mods_scroll.setEnabled(True)
         worker.deleteLater()
 
     def _on_preflight_progress(self, value: int, phase: str) -> None:
@@ -790,20 +784,32 @@ class ModDiagnosticsDialog(DynamicDialog):
             key = {
                 "staging_game": "diagnostics.actual_phase_staging",
                 "building_report": "diagnostics.actual_phase_report",
+                "complete": "diagnostics.actual_phase_report",
                 "completed": "diagnostics.actual_phase_completed",
                 "cancelled": "diagnostics.actual_phase_cancelled",
                 "failed": "diagnostics.actual_phase_failed",
             }.get(phase)
             if key:
                 self._preflight_phase.set_localized_text(key)
-            else:
-                self._preflight_phase.setText(phase)
 
     def _on_preflight_ready(self, report: PreflightReport) -> None:
         self._preflight_report = report
         self._export_preflight_btn.setEnabled(True)
         self._populate_preflight_report(report)
         self._refresh_conflict_summary()
+        self._tabs.setCurrentWidget(self._preflight_steps_tree)
+        failed = next(
+            (
+                index
+                for index, step in enumerate(report.steps)
+                if not step.success
+            ),
+            None,
+        )
+        if failed is not None:
+            self._preflight_steps_tree.setCurrentItem(
+                self._preflight_steps_tree.topLevelItem(failed)
+            )
         if report.cancelled:
             self._preflight_phase.set_localized_text("diagnostics.actual_phase_cancelled")
         elif report.success:
@@ -812,9 +818,9 @@ class ModDiagnosticsDialog(DynamicDialog):
         else:
             self._preflight_phase.set_localized_text("diagnostics.actual_phase_failed")
 
-    def _on_preflight_failed(self, error: str) -> None:
+    def _on_preflight_failed(self, _error: str) -> None:
         self._clear_preflight_result()
-        self._preflight_phase.set_localized_text("diagnostics.actual_analysis_failed", error=error)
+        self._preflight_phase.set_localized_text("diagnostics.actual_analysis_failed")
 
     def _clear_preflight_result(self) -> None:
         self._preflight_report = None
@@ -822,14 +828,20 @@ class ModDiagnosticsDialog(DynamicDialog):
         self._export_preflight_btn.setEnabled(False)
         UIAnimator.progress_to(self._preflight_progress, 0, self._app_state)
         self._preflight_steps_tree.clear()
-        self._preflight_resources_tree.clear()
         self._preflight_files_tree.clear()
-        self._preflight_search.clear()
         self._inspector.clear()
+
+    def _mod_names(self, mod_ids: Iterable[str]) -> str:
+        """Library names for mod ids, so reports name the mod the way the Library does."""
+        names = {
+            str(get_mod_id(mod)): get_mod_name(mod)
+            for mod in self._all_mods
+            if get_mod_id(mod)
+        }
+        return ", ".join(names.get(mod_id) or mod_id for mod_id in mod_ids)
 
     def _populate_preflight_report(self, report: PreflightReport) -> None:
         self._preflight_steps_tree.clear()
-        self._preflight_resources_tree.clear()
         self._preflight_files_tree.clear()
         for step in report.steps:
             item = QTreeWidgetItem(
@@ -839,7 +851,7 @@ class ModDiagnosticsDialog(DynamicDialog):
                         section=step.section_id,
                         step=step.step_index,
                     ),
-                    ", ".join(step.mod_ids),
+                    self._mod_names(step.mod_ids),
                     tr(
                         "diagnostics.actual_status_success"
                         if step.success
@@ -849,53 +861,26 @@ class ModDiagnosticsDialog(DynamicDialog):
             )
             item.setData(0, Qt.ItemDataRole.UserRole, step)
             self._preflight_steps_tree.addTopLevelItem(item)
-        resource_groups: dict[tuple[str, int, str], QTreeWidgetItem] = {}
-        for resource in report.resources:
-            group_key = (
-                resource.section_id,
-                resource.step_index,
-                resource.resource_type,
+        if not report.steps:
+            self._preflight_steps_tree.addTopLevelItem(
+                QTreeWidgetItem([tr("diagnostics.empty_actual_steps"), "", ""])
             )
-            group = resource_groups.get(group_key)
-            if group is None:
-                group = QTreeWidgetItem(
-                    [
-                        f"{resource.section_id} / {tr('ui.step_number', number=resource.step_index)} / {resource.resource_type}",
-                        "",
-                        "",
-                    ]
-                )
-                resource_groups[group_key] = group
-                self._preflight_resources_tree.addTopLevelItem(group)
-            item = QTreeWidgetItem(
-                [resource.name, resource.operation, ", ".join(resource.mod_ids)]
-            )
-            item.setData(0, Qt.ItemDataRole.UserRole, resource)
-            group.addChild(item)
         for change in report.files:
             item = QTreeWidgetItem(
-                [change.relative_path, change.operation, ", ".join(change.mod_ids)]
+                [
+                    change.relative_path,
+                    tr(f"diagnostics.actual_op_{change.operation}"),
+                    self._mod_names(change.mod_ids),
+                ]
             )
             item.setData(0, Qt.ItemDataRole.UserRole, change)
             self._preflight_files_tree.addTopLevelItem(item)
-        self._preflight_resources_tree.expandToDepth(0)
+        if not report.files:
+            self._preflight_files_tree.addTopLevelItem(
+                QTreeWidgetItem([tr("diagnostics.empty_actual_files"), "", ""])
+            )
         if report.issues:
             self._inspector.setPlainText("\n\n".join(report.issues))
-
-    def _filter_preflight_resources(self, text: str) -> None:
-        needle = text.strip().casefold()
-        for index in range(self._preflight_resources_tree.topLevelItemCount()):
-            group = cast(QTreeWidgetItem, self._preflight_resources_tree.topLevelItem(index))
-            visible_children = 0
-            for child_index in range(group.childCount()):
-                child = cast(QTreeWidgetItem, group.child(child_index))
-                haystack = " ".join(
-                    child.text(column) for column in range(3)
-                ).casefold()
-                hidden = bool(needle and needle not in haystack)
-                child.setHidden(hidden)
-                visible_children += int(not hidden)
-            group.setHidden(visible_children == 0)
 
     def _show_selected_preflight_step(self) -> None:
         items = self._preflight_steps_tree.selectedItems()
@@ -908,7 +893,7 @@ class ModDiagnosticsDialog(DynamicDialog):
                     "diagnostics.actual_step_details",
                     section=step.section_id,
                     step=step.step_index,
-                    mods=", ".join(step.mod_ids),
+                    mods=self._mod_names(step.mod_ids),
                     duration=f"{step.duration_seconds:.2f}",
                     status=tr(
                         "diagnostics.actual_status_success"
@@ -916,27 +901,6 @@ class ModDiagnosticsDialog(DynamicDialog):
                         else "diagnostics.actual_status_failed"
                     ),
                     error=step.error or tr("diagnostics.no"),
-                )
-            )
-
-    def _show_selected_preflight_resource(self) -> None:
-        items = self._preflight_resources_tree.selectedItems()
-        if not items:
-            return
-        resource = items[0].data(0, Qt.ItemDataRole.UserRole)
-        if resource is not None:
-            self._inspector.setPlainText(
-                tr(
-                    "diagnostics.actual_resource_details",
-                    section=resource.section_id,
-                    step=resource.step_index,
-                    resource_type=resource.resource_type,
-                    name=resource.name,
-                    operation=resource.operation,
-                    mods=", ".join(resource.mod_ids),
-                    files="\n".join(resource.files)
-                    or tr("diagnostics.no_resource_files"),
-                    details=resource.details or tr("diagnostics.no_resource_summary"),
                 )
             )
 
@@ -950,14 +914,14 @@ class ModDiagnosticsDialog(DynamicDialog):
                 tr(
                     "diagnostics.actual_file_details",
                     path=change.relative_path,
-                    operation=change.operation,
+                    operation=tr(f"diagnostics.actual_op_{change.operation}"),
                     section=change.section_id,
                     step=change.step_index,
-                    mods=", ".join(change.mod_ids),
-                    before_size=change.before_size,
-                    after_size=change.after_size,
-                    before_hash=change.before_hash,
-                    after_hash=change.after_hash,
+                    mods=self._mod_names(change.mod_ids),
+                    before_size=self._size_or_none(change.before_size),
+                    after_size=self._size_or_none(change.after_size),
+                    before_hash=change.before_hash or tr("diagnostics.value_none"),
+                    after_hash=change.after_hash or tr("diagnostics.value_none"),
                 )
             )
 
@@ -976,7 +940,8 @@ class ModDiagnosticsDialog(DynamicDialog):
             export_preflight_report(self._preflight_report, path)
             self._preflight_phase.set_localized_text("diagnostics.actual_export_completed")
         except OSError as error:
-            self._preflight_phase.set_localized_text("diagnostics.actual_export_failed", error=str(error))
+            logger.error("Diagnostics report export to %s failed: %s", path, error)
+            self._preflight_phase.set_localized_text("diagnostics.actual_report_save_failed")
 
     def _set_busy(self, busy: bool) -> None:
         if busy:
@@ -1006,10 +971,6 @@ class ModDiagnosticsDialog(DynamicDialog):
             ),
             "conflicts": tr("diagnostics.summary_conflicts", count=summary.conflicts),
             "data_files": tr("diagnostics.summary_data", count=summary.data_files),
-            "deep_analyzable_data_files": tr(
-                "diagnostics.summary_deep",
-                count=summary.deep_analyzable_data_files,
-            ),
             "issues": tr("diagnostics.summary_issues", count=summary.issues),
         }
         for key, text in values.items():
@@ -1027,15 +988,16 @@ class ModDiagnosticsDialog(DynamicDialog):
         summary = report.summary
         if summary.issues == 0:
             status = tr("diagnostics.overview_ok")
+        elif any(issue.severity == "error" for issue in report.issues):
+            status = tr("diagnostics.overview_errors")
         elif summary.conflicts:
             status = tr("diagnostics.overview_conflicts")
         else:
             status = tr("diagnostics.overview_warnings")
         self._overview.setHtml(
-            "<h2>{}</h2><p>{}</p><p>{}</p><ul>{}</ul>".format(
+            "<h2>{}</h2><p>{}</p><ul>{}</ul>".format(
                 tr("diagnostics.overview_title"),
                 status,
-                tr("diagnostics.g3mpatch_tip"),
                 "".join(
                     f"<li>{line}</li>"
                     for line in (
@@ -1045,10 +1007,8 @@ class ModDiagnosticsDialog(DynamicDialog):
                             "diagnostics.summary_modified", count=summary.modified_files
                         ),
                         tr("diagnostics.summary_conflicts", count=summary.conflicts),
-                        tr(
-                            "diagnostics.summary_deep",
-                            count=summary.deep_analyzable_data_files,
-                        ),
+                        tr("diagnostics.summary_data", count=summary.data_files),
+                        tr("diagnostics.summary_issues", count=summary.issues),
                     )
                 ),
             )
@@ -1137,10 +1097,7 @@ class ModDiagnosticsDialog(DynamicDialog):
             if widget:
                 widget.deleteLater()
         self._resource_type_checks.clear()
-        if not resource_types:
-            label = QLabel(tr("diagnostics.resource_filters_empty"))
-            self._resource_filter_layout.insertWidget(0, label)
-            return
+        self._resource_filter_scroll.setVisible(bool(resource_types))
         for resource_type in resource_types:
             check = QCheckBox(resource_type)
             check.setChecked(resource_type in self._selected_resource_types)
@@ -1219,31 +1176,37 @@ class ModDiagnosticsDialog(DynamicDialog):
         self._data_tree.setColumnWidth(1, 110)
 
     def _populate_preview_compare_panel(self, report: DiagnosticsReport) -> None:
-        deep_count = report.summary.deep_analyzable_data_files
-        self._set_preview_text(tr("diagnostics.preview_compare_hint", count=deep_count))
+        self._set_preview_text(tr("diagnostics.preview_compare_hint"))
 
     def _populate_issues(self, report: DiagnosticsReport) -> None:
         self._issues_list.clear()
         if not report.issues:
-            self._issues_list.addItem(tr("diagnostics.empty_issues"))
+            empty = QListWidgetItem(tr("diagnostics.empty_issues"))
+            empty.setFlags(Qt.ItemFlag.NoItemFlags)
+            self._issues_list.addItem(empty)
             return
         for issue in report.issues:
-            item = QListWidgetItem(f"[{issue.severity.upper()}] {issue.title}")
+            severity = issue.severity if issue.severity in ("error", "warning") else "info"
+            item = QListWidgetItem(
+                tr("diagnostics.issue_row", severity=tr(f"diagnostics.severity_{severity}"), title=issue.title)
+            )
+            item.setToolTip(tr(f"diagnostics.tip_severity_{severity}"))
             item.setData(Qt.ItemDataRole.UserRole, issue)
             self._issues_list.addItem(item)
 
     @staticmethod
     def _apply_operation_color(item: QTreeWidgetItem, operation: str) -> None:
+        # Mid-tone colors stay readable on both dark and light themes. The Change column also names the operation.
         colors = {
-            "add": Qt.GlobalColor.green,
-            "modify": Qt.GlobalColor.yellow,
-            "replace": Qt.GlobalColor.yellow,
-            "conflict": Qt.GlobalColor.red,
+            "add": "#3fa763",
+            "modify": "#d9a21b",
+            "replace": "#d9a21b",
+            "conflict": "#e5534b",
         }
         color = colors.get(operation)
         if color:
             for column in range(item.columnCount()):
-                item.setForeground(column, color)
+                item.setForeground(column, QColor(color))
 
     def _show_selected_file(self) -> None:
         items = self._file_tree.selectedItems()
@@ -1259,9 +1222,7 @@ class ModDiagnosticsDialog(DynamicDialog):
         diff_text = self._build_text_file_diff(impact)
         if not diff_text and self._looks_text_like(impact.source_path):
             diff_text = self._read_text_preview(impact.source_path)
-        self._inspector.setToolTip(
-            f"Target: {impact.target_path}\nSource: {impact.source_path}"
-        )
+        self._inspector.setToolTip(impact.target_path)
         self._inspector.setPlainText(
             tr(
                 "diagnostics.file_inspector",
@@ -1399,10 +1360,8 @@ class ModDiagnosticsDialog(DynamicDialog):
             f"{name}: +{counts.get('new', 0)} ~{counts.get('changed', 0)} -{counts.get('deleted', 0)}"
             for name, counts in impact.resource_summary.items()
         )
-        notes = tr("diagnostics.g3mpatch_tip") if impact.notes else ""
-        self._inspector.setToolTip(
-            f"Target: {impact.target_data_path or ''}\nPatch: {impact.patch_path or ''}"
-        )
+        notes = tr("diagnostics.data_detail_hint")
+        self._inspector.setToolTip(impact.target_data_path or "")
         self._inspector.setPlainText(
             tr(
                 "diagnostics.data_inspector",
@@ -1542,6 +1501,10 @@ class ModDiagnosticsDialog(DynamicDialog):
         return out_path
 
     @staticmethod
+    def _size_or_none(size: int | None) -> str:
+        return tr("diagnostics.value_none") if size is None else ModDiagnosticsDialog._format_size(size)
+
+    @staticmethod
     def _format_size(size: int) -> str:
         if size >= 1024 * 1024:
             return f"{size / 1024 / 1024:.1f} MB"
@@ -1575,7 +1538,7 @@ class ModDiagnosticsDialog(DynamicDialog):
             url = QUrl.fromLocalFile(path).toString()
             self._preview_compare_panel.setHtml(
                 '<h3>{}</h3><p>{}</p><img src="{}" style="max-width: 100%;">'.format(
-                    title or os.path.basename(path),
+                    html.escape(title or os.path.basename(path)),
                     tr("diagnostics.image_preview_hint"),
                     url,
                 )
@@ -1745,25 +1708,8 @@ class ModDiagnosticsDialog(DynamicDialog):
         )
         self._cancel_preflight_btn.setText(tr("diagnostics.cancel_actual_analysis"))
         self._export_preflight_btn.setText(tr("diagnostics.export_actual_report"))
-        self._preflight_search.setPlaceholderText(
-            tr("diagnostics.search_actual_resources")
-        )
-        self._preflight_steps_tree.setHeaderLabels(
-            [
-                tr("diagnostics.column_step"),
-                tr("diagnostics.column_mod"),
-                tr("diagnostics.column_status"),
-            ]
-        )
-        common_headers = [
-            tr("diagnostics.column_target"),
-            tr("diagnostics.column_operation"),
-            tr("diagnostics.column_mod"),
-        ]
-        self._preflight_resources_tree.setHeaderLabels(common_headers)
-        self._preflight_files_tree.setHeaderLabels(common_headers)
-        self._file_tree.setHeaderLabels(common_headers)
-        self._data_tree.setHeaderLabels(common_headers)
+        for tree in self._tree_columns:
+            self._set_tree_headers(tree)
         self._preflight_phase.relocalize_ui()
         self._audio_status.relocalize_ui()
         self._scope_label.setText(self._scope_text())
@@ -1775,10 +1721,11 @@ class ModDiagnosticsDialog(DynamicDialog):
                 ("modified_files", "diagnostics.summary_modified"),
                 ("conflicts", "diagnostics.summary_conflicts"),
                 ("data_files", "diagnostics.summary_data"),
-                ("deep_analyzable_data_files", "diagnostics.summary_deep"),
                 ("issues", "diagnostics.summary_issues"),
             ):
                 self._summary_labels[key].setText(tr(text_key, count=0))
+        for key, label in self._summary_labels.items():
+            label.setToolTip(tr(f"diagnostics.tip_summary_{key}"))
         for index, key in enumerate(
             (
                 "diagnostics.tab_overview",
@@ -1787,7 +1734,6 @@ class ModDiagnosticsDialog(DynamicDialog):
                 "diagnostics.tab_preview_compare",
                 "diagnostics.tab_issues",
                 "diagnostics.tab_actual_steps",
-                "diagnostics.tab_actual_resources",
                 "diagnostics.tab_actual_files",
             )
         ):
@@ -1795,7 +1741,7 @@ class ModDiagnosticsDialog(DynamicDialog):
         self._refresh_report_texts()
 
     def _refresh_report_texts(self) -> None:
-        trees = (self._file_tree, self._data_tree, self._preflight_steps_tree, self._preflight_resources_tree, self._preflight_files_tree)
+        trees = (self._file_tree, self._data_tree, self._preflight_steps_tree, self._preflight_files_tree)
         def items(tree):
             def walk(item, path):
                 yield path, item
@@ -1820,7 +1766,6 @@ class ModDiagnosticsDialog(DynamicDialog):
                 self._populate_issues(self._report)
             if self._preflight_report:
                 self._populate_preflight_report(self._preflight_report)
-                self._filter_preflight_resources(self._preflight_search.text())
             self._refresh_conflict_summary()
             for tree, state, scroll in snapshots:
                 for path, item in items(tree):
@@ -1835,8 +1780,7 @@ class ModDiagnosticsDialog(DynamicDialog):
         callbacks = {
             1: self._show_selected_file, 2: self._show_selected_data,
             4: lambda: self._show_selected_issue(self._issues_list.currentItem(), None),
-            5: self._show_selected_preflight_step, 6: self._show_selected_preflight_resource,
-            7: self._show_selected_preflight_file,
+            5: self._show_selected_preflight_step, 6: self._show_selected_preflight_file,
         }
         current_tab = self._tabs.currentIndex()
         if callback := callbacks.get(current_tab):
@@ -1971,7 +1915,7 @@ class ModDiagnosticsDialog(DynamicDialog):
             getattr(mod_data, "supports_section", lambda _id: False)(section_id)
             for section_id in section_ids
         ):
-            return "Operations"
+            return tr("diagnostics.mod_kind_files")
         return tr("diagnostics.mod_kind_unknown")
 
     def closeEvent(self, a0) -> None:
