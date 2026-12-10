@@ -161,13 +161,18 @@ def test_a_skin_and_an_office_install_without_their_content_folder(tmp_path):
     _write_skin(tmp_path / "skin" / "07_Foxy")
     _write_office(tmp_path / "office")
     _write_skin(tmp_path / "loose")
+    _write_skin(tmp_path / "nightmare" / "122_Nightmare")
+    for picture in ("icon", "mask", "minigame", "outside", "portrait", "reflection", "selection", "silhouette"):
+        _write_bytes(tmp_path / "pictures" / "Loggo" / f"{picture}.png")
 
     assert _inspect(tmp_path / "skin") == [("skins", "07_Foxy")]
     assert _inspect(tmp_path / "office", "castle.zip") == [("offices", "castle")]
     assert _inspect(tmp_path / "loose", "07_foxy.zip") == [("skins", "07_foxy")]
+    assert _inspect(tmp_path / "nightmare") == [("skins", "122_Nightmare")]
+    assert _inspect(tmp_path / "pictures") == [("addons", "Loggo")]
 
 
-@pytest.mark.parametrize("name", ["Golden", "00_Golden", "92_Golden", "1_Golden", "01_"])
+@pytest.mark.parametrize("name", ["Golden", "00_Golden", "92_Golden", "202_Golden", "1_Golden", "01_"])
 def test_a_skin_the_game_cannot_number_needs_manual_installation(tmp_path, name):
     _write_skin(tmp_path / "skins" / name)
 
@@ -191,6 +196,12 @@ def test_the_name_a_loose_guard_declares_stays_inside_the_addons_folder(tmp_path
     _write_guard_layout(tmp_path, full_name=full_name)
 
     assert _inspect(tmp_path) == [("addons", folder)]
+
+
+def test_a_dropped_guard_folder_keeps_its_name(tmp_path):
+    _write_guard_layout(tmp_path / "Mr. Mario", full_name="Mario Mario")
+
+    assert _inspect(tmp_path / "Mr. Mario", str(tmp_path / "Mr. Mario")) == [("addons", "Mr. Mario")]
 
 
 def test_weak_signs_count_only_when_the_archive_is_for_frickbears3(tmp_path):

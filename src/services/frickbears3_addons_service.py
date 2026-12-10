@@ -35,6 +35,8 @@ _GUARD_FILES = frozenset(
         "reflection.png",
         "silhouette.png",
         "outside.png",
+        "mask.png",
+        "minigame.png",
     )
 )
 _OFFICE_FILES = frozenset(
@@ -61,8 +63,8 @@ _OFFICE_FILES = frozenset(
 )
 _OFFICE_DIRS = frozenset(("cameras", "tv_animations"))
 _SKIN_PARTS = frozenset(("sprites", "sounds", "data.txt", "dialogue.txt"))
-# The game finds skins by a two-digit animatronic number, 01 to 91.
-_SKIN_NAME = re.compile(r"(0[1-9]|[1-8]\d|9[01])_.", re.DOTALL)
+# The game finds skins by animatronic number, 01 to 91; the numbers from 100 belong to mods that add animatronics.
+_SKIN_NAME = re.compile(r"(0[1-9]|[1-8]\d|9[01]|1\d\d|20[01])_.", re.DOTALL)
 
 # Files an author can add for the reader; anything else outside the recognized folders needs Manual installation.
 _EXTRA_FILE_EXTENSIONS = frozenset(
@@ -89,14 +91,17 @@ class Frickbears3AddonsService:
         if not extract_dir or not os.path.isdir(extract_dir):
             return Frickbears3AddonsInspection(False, reason="Extracted archive directory does not exist")
 
-        archive_name = remove_archive_extension(os.path.basename(source_file_path or "")).strip()
+        # A folder dropped into G3M already has the name its author gave it.
+        source = os.path.normpath(source_file_path) if source_file_path else ""
+        is_folder = os.path.isdir(source)
+        archive_name = os.path.basename(source) if is_folder else remove_archive_extension(os.path.basename(source)).strip()
         entries: list[tuple[str, str, str]] = []
         pending = [(extract_dir, "", archive_name)]
         while pending:
             path, container, name = pending.pop()
             kind = self._content_kind(path, name, container, game_known)
             if kind:
-                if path == extract_dir:
+                if path == extract_dir and not is_folder:
                     name = self._loose_folder_name(path, kind, archive_name)
                 entries.append((kind, name, path))
                 continue
@@ -160,7 +165,8 @@ class Frickbears3AddonsService:
         """The content folder this folder goes in, or an empty string when the game would not read it."""
         names = {entry.casefold() for entry in os.listdir(path)}
         kinds = {
-            "addons": "extras_info.txt" in names and len(names & _GUARD_FILES) >= (1 if container else 2),
+            # Some guards come without extras_info.txt; the game then only shows no description for them.
+            "addons": len(names & _GUARD_FILES) >= ((1 if container else 2) if "extras_info.txt" in names else 5),
             "skins": bool(_SKIN_NAME.match(name)) and len(names & _SKIN_PARTS) >= (1 if container or game_known else 2),
             "offices": len(names & _OFFICE_FILES) + len(names & _OFFICE_DIRS)
             >= (1 if container else 2 if game_known else 3),

@@ -581,9 +581,7 @@ class ModImportExportController:
                     or path.resolve().is_relative_to(destination)
                 ]
 
-            # Kept under its own name, as in an archive: some games read the folder name.
-            folder = os.path.join(temp_dir, os.path.basename(os.path.normpath(file_path)))
-            shutil.copytree(file_path, folder, dirs_exist_ok=True, ignore=ignore_links)
+            shutil.copytree(file_path, temp_dir, dirs_exist_ok=True, ignore=ignore_links)
             return unwrap_single_directory_chain(temp_dir)
         try:
             extract_archive(file_path, temp_dir)
