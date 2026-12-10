@@ -144,7 +144,7 @@ class TestTrKeysExistInLangFiles:
 
 class TestLocalizationRefresh:
     """Tests for localization updates."""
-    def test_language_combo_updates_on_refresh(self, app_state):
+    def test_language_combo_updates_on_refresh(self, app_state, qtbot):
         """Checks that languageing combo updates on refresh."""
         from PyQt6.QtWidgets import QComboBox
 
@@ -156,6 +156,7 @@ class TestLocalizationRefresh:
         update_checker = Mock()
         app_window = Mock()
         language_combo = QComboBox()
+        qtbot.addWidget(language_combo)
         language_combo.addItem('English', 'en')
         refresh_controller = RefreshController(app_state, feedback_service, mod_service, used_mods_service, game_launch_controller, update_checker, app_window=app_window)
         with patch('controllers.refresh_controller.localization_service') as mock_loc:
