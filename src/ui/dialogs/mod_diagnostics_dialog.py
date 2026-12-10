@@ -109,16 +109,24 @@ class DiagnosticsWorker(ManagedQThread):
         | None = None,
         findings: tuple[PlanFinding, ...] = (),
         parent=None,
+        selected_count: int = 0,
     ) -> None:
         super().__init__(parent)
         self._service = service
         self._operation_inputs = operation_inputs
         self._findings = findings
+        self._selected_count = selected_count
+
+    def _with_selected_count(self, report: DiagnosticsReport) -> DiagnosticsReport:
+        # Mods that failed to load are still selected; the overview must not say none are.
+        return replace(report, summary=replace(report.summary, selected_mods=self._selected_count))
 
     def run(self) -> None:
         if self._operation_inputs is None:
             self.result_ready.emit(
-                self._service.findings_report(self._findings) if self._findings else DiagnosticsReport(DiagnosticsSummary(), (), (), ())
+                self._with_selected_count(self._service.findings_report(self._findings))
+                if self._findings
+                else DiagnosticsReport(DiagnosticsSummary(), (), (), ())
             )
             return
         configs, steps, contexts = self._operation_inputs
@@ -127,7 +135,9 @@ class DiagnosticsWorker(ManagedQThread):
                 report = self._service.build_operation_report(configs, steps, contexts)
         except Exception as error:
             logger.error("Diagnostics failed: %s", error, exc_info=True)
-            report = self._service.unavailable_report(tr("problems.diag.config_unavailable_text"))
+            report = self._with_selected_count(
+                self._service.unavailable_report(tr("problems.diag.config_unavailable_text"))
+            )
         self.result_ready.emit(report)
 
 
@@ -193,6 +203,7 @@ class ModDiagnosticsDialog(DynamicDialog):
         self._report: DiagnosticsReport | None = None
         self._worker: DiagnosticsWorker | None = None
         self._analysis_pending = False
+        self._closing = False
         self._tree_columns: dict[QTreeWidget, tuple[str, ...]] = {}
         self._input_findings: tuple[PlanFinding, ...] = ()
         self._preflight_report: PreflightReport | None = None
@@ -677,17 +688,22 @@ class ModDiagnosticsDialog(DynamicDialog):
         return configs, steps, contexts
 
     def _run_analysis(self) -> None:
+        if self._closing:
+            return
         if self._worker and self._worker.isRunning():
             self._analysis_pending = True
             return
         self._analysis_pending = False
         self._refresh_mod_row_labels()
-        self._clear_preflight_result()
+        if not (self._preflight_worker and self._preflight_worker.isRunning()):
+            self._clear_preflight_result()
         self._set_busy(True)
         service = ModDiagnosticsService(self._app_state, self._mod_service)
         section_mods = self._selected_section_mods()
         inputs = self._operation_report_inputs(section_mods)
-        worker = DiagnosticsWorker(service, inputs, self._input_findings, self)
+        worker = DiagnosticsWorker(
+            service, inputs, self._input_findings, self, len(self._selected_mods())
+        )
         self._worker = worker
         worker.result_ready.connect(self._on_report_ready)
         worker.finished.connect(lambda current=worker: self._on_analysis_finished(current))
@@ -824,6 +840,7 @@ class ModDiagnosticsDialog(DynamicDialog):
 
     def _clear_preflight_result(self) -> None:
         self._preflight_report = None
+        self._preflight_phase.set_localized_text("diagnostics.actual_analysis_not_run")
         self._refresh_conflict_summary()
         self._export_preflight_btn.setEnabled(False)
         UIAnimator.progress_to(self._preflight_progress, 0, self._app_state)
@@ -1920,6 +1937,9 @@ class ModDiagnosticsDialog(DynamicDialog):
 
     def closeEvent(self, a0) -> None:
         event = cast(QCloseEvent, a0)
+        # A queued re-analysis must not start a new worker while the window shuts down.
+        self._closing = True
+        self._analysis_pending = False
         self._stop_preview_audio()
         workers = [self._worker, self._preflight_worker]
         running = [worker for worker in workers if worker and worker.isRunning()]

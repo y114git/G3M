@@ -111,3 +111,79 @@ def test_preflight_operation_phase_uses_localized_step_text():
 
     assert values == [50]
     assert phases == [tr("diagnostics.actual_phase_step", section="global", step="2", total="5")]
+
+
+def test_failed_mod_load_report_keeps_selected_mod_count():
+    from services.mod_diagnostics_service import ModDiagnosticsService
+    from ui.dialogs.mod_diagnostics_dialog import DiagnosticsWorker
+    from utils.mod.operation_plan import PlanFinding
+
+    finding = PlanFinding("error", "config_missing", 0, "missing", "mod_a")
+    worker = DiagnosticsWorker(
+        ModDiagnosticsService.__new__(ModDiagnosticsService), None, (finding,), None, 2
+    )
+    reports = []
+    worker.result_ready.connect(reports.append)
+
+    worker.run()
+
+    assert reports[0].summary.selected_mods == 2
+    assert reports[0].summary.issues == 1
+
+
+def test_clearing_preflight_result_resets_the_phase_text():
+    dialog = ModDiagnosticsDialog.__new__(ModDiagnosticsDialog)
+    phases = []
+    noop = SimpleNamespace(clear=lambda: None, setEnabled=lambda _value: None)
+    vars(dialog).update(
+        _preflight_phase=SimpleNamespace(set_localized_text=lambda key, **_params: phases.append(key)),
+        _export_preflight_btn=noop,
+        _preflight_steps_tree=noop,
+        _preflight_files_tree=noop,
+        _inspector=noop,
+        _preflight_progress=SimpleNamespace(setValue=lambda _value: None),
+        _app_state=None,
+    )
+    vars(dialog)["_refresh_conflict_summary"] = lambda: None
+
+    dialog._clear_preflight_result()
+
+    assert phases == ["diagnostics.actual_analysis_not_run"]
+
+
+def test_pending_analysis_does_not_start_after_closing():
+    dialog = ModDiagnosticsDialog.__new__(ModDiagnosticsDialog)
+    vars(dialog).update(_closing=True, _analysis_pending=True, _worker=None)
+
+    dialog._run_analysis()
+
+    assert dialog._worker is None
+
+
+def test_quick_analysis_keeps_a_running_exact_analysis(monkeypatch):
+    dialog = ModDiagnosticsDialog.__new__(ModDiagnosticsDialog)
+    cleared = []
+    vars(dialog).update(
+        _closing=False,
+        _analysis_pending=True,
+        _worker=None,
+        _preflight_worker=SimpleNamespace(isRunning=lambda: True),
+        _input_findings=(),
+        _app_state=None,
+        _mod_service=None,
+    )
+    vars(dialog)["_refresh_mod_row_labels"] = lambda: None
+    vars(dialog)["_clear_preflight_result"] = lambda: cleared.append(True)
+    vars(dialog)["_set_busy"] = lambda _busy: None
+    vars(dialog)["_selected_section_mods"] = lambda: {}
+    vars(dialog)["_selected_mods"] = lambda: []
+    vars(dialog)["_operation_report_inputs"] = lambda _sections: None
+    signal = SimpleNamespace(connect=lambda _slot: None)
+    monkeypatch.setattr(
+        "ui.dialogs.mod_diagnostics_dialog.DiagnosticsWorker",
+        lambda *_args: SimpleNamespace(result_ready=signal, finished=signal, start=lambda: None),
+    )
+
+    dialog._run_analysis()
+
+    assert cleared == []
