@@ -1,8 +1,10 @@
-### Version 3.4.8 — 09.12.26
+### Version 3.4.8 — 10.12.26
 
 - Modding tools run on the new G3MTool and G3MLib: mods converted from xdelta keep their sounds in the right audio groups, merging many mods keeps the audio, events and code of every mod, and mods applied one after another keep their order.
 - **Update Mods** finds new GameBanana files that have no version number, picks the file that matches the one you installed when a page has several, and no longer offers an older file as an update. Mods installed by an older G3M get the files uploaded after they were installed, and a page whose files G3M cannot tell apart asks you which one to take.
 - Plugins and themes from **Downloads** install again after you switch profiles.
+- **Diagnostics** is out of beta. Problems now name the mods and files involved and say what to click to fix them, the summary shows fewer and clearer counts with hints, and the technical details stay in the log.
+- Fixed long **Diagnostics** buttons being cut off in Russian and Spanish.
 
 ### Version 3.4.7 — 05.12.26
 
