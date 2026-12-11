@@ -412,12 +412,12 @@ def is_path_in_steam_common(game_path: str, game_name: str) -> bool:
     return False
 
 
-def _pizza_names(game_name):
-    return (
-        ["Pizza Tower", "PizzaTower", "pizzatower"]
-        if game_name == "Pizza Tower"
-        else [game_name]
-    )
+def _game_folder_names(game_name: str) -> list[str]:
+    if game_name == "Pizza Tower":
+        return ["Pizza Tower", "PizzaTower", "pizzatower"]
+    if game_name.casefold() == "undertale":
+        return ["UNDERTALE", "Undertale"]
+    return [game_name]
 
 
 def autodetect_path(game_name: str | None) -> str | None:
@@ -431,7 +431,7 @@ def autodetect_path(game_name: str | None) -> str | None:
     normalized_game_name = (game_name or "").replace(" ", "").casefold()
     if normalized_game_name in unsupported_autodetect_names:
         return None
-    system, paths, names = CURRENT_PLATFORM, [], _pizza_names(game_name)
+    system, paths, names = CURRENT_PLATFORM, [], _game_folder_names(game_name)
     home = os.path.expanduser("~")
     if system == "Windows":
         pf_dirs = [
@@ -475,9 +475,10 @@ def autodetect_path(game_name: str | None) -> str | None:
                                 "SteamLibrary/steamapps/common",
                                 "steamapps/common",
                             ]:
-                                sp = os.path.join(item_path, sub, game_name)
-                                if os.path.exists(sp):
-                                    paths.append(sp)
+                                for n in names:
+                                    sp = os.path.join(item_path, sub, n)
+                                    if os.path.exists(sp):
+                                        paths.append(sp)
                 except (OSError, PermissionError):
                     logger.debug("Failed to scan mount points, continuing")
         for extra in [
@@ -486,7 +487,8 @@ def autodetect_path(game_name: str | None) -> str | None:
             "/mnt/steam",
             "/media/steam",
         ]:
-            paths.append(f"{extra}/steamapps/common/{game_name}")
+            for n in names:
+                paths.append(f"{extra}/steamapps/common/{n}")
     elif system == "Darwin":
         base_paths = [
             f"{home}/Library/Application Support/Steam/steamapps/common",

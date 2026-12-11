@@ -343,3 +343,15 @@ class TestPathUtils:
                 f.write("mock")
             result = autodetect_path("Pizza Tower")
             assert result is None or "Pizza" in result
+
+    def test_autodetect_undertale_matches_title_case_on_linux(self, temp_dir, monkeypatch):
+        """Checks that autodetect_path('UNDERTALE') also finds steamapps/common/Undertale."""
+        import utils.path_utils as path_utils
+
+        expected = f"{temp_dir}/.steam/steam/steamapps/common/Undertale"
+        monkeypatch.setattr(path_utils, "CURRENT_PLATFORM", "Linux")
+        monkeypatch.setattr(os.path, "expanduser", lambda _p: temp_dir)
+        monkeypatch.setattr(os.path, "isdir", lambda _p: False)
+        monkeypatch.setattr(os.path, "exists", lambda p: p == expected)
+
+        assert path_utils.autodetect_path("UNDERTALE") == expected
