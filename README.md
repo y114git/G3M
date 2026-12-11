@@ -33,6 +33,10 @@
   <a href="https://t.me/y_maintg">Telegram</a>
 </p>
 
+<p align="center">
+  <a href="https://g3m.gitbook.io/g3m-wiki/comparison">What is the difference between G3M, Deltamod, PizzaOvenPLUS, and Simple FB3 Manager?</a>
+</p>
+
 <details>
 <summary><strong>Table of Contents</strong></summary>
 
