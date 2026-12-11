@@ -204,7 +204,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     name='G3M',
-    icon='assets/icons/icon.ico',
+    icon=None if sys.platform.startswith('linux') else 'assets/icons/icon.ico',
     console=False,
     upx=True,
     upx_exclude=[],
