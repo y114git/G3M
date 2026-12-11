@@ -441,6 +441,49 @@ def find_proton_executable(
     return best[1] if best else None
 
 
+def _with_wineprefix(
+    env: dict[str, str] | None,
+    base_env: Mapping[str, str] | None,
+    wineprefix: str | None,
+) -> dict[str, str] | None:
+    """Ensure WINEPREFIX is populated when a prefix path is detected."""
+    if not wineprefix:
+        return env
+    resolved = dict(os.environ if base_env is None else base_env) if env is None else env
+    if not resolved.get("WINEPREFIX"):
+        resolved["WINEPREFIX"] = wineprefix
+        logger.info("Using WINEPREFIX from game data path: %s", wineprefix)
+    return resolved
+
+
+def _find_steam_client_root(
+    steam_root: str | None,
+    env: Mapping[str, str],
+    home_dir: str | None = None,
+) -> str | None:
+    """Resolve the Steam client installation root for Proton, avoiding secondary library roots."""
+    home = home_dir or os.path.expanduser("~")
+    candidates = [
+        env.get("STEAM_COMPAT_CLIENT_INSTALL_PATH"),
+        os.path.join(home, ".local", "share", "Steam"),
+        os.path.join(home, ".steam", "steam"),
+        os.path.join(home, ".steam", "root"),
+        os.path.join(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
+    ]
+    if steam_root and (
+        os.path.isfile(os.path.join(steam_root, "steam.sh"))
+        or os.path.isdir(os.path.join(steam_root, "ubuntu12_32"))
+    ):
+        candidates.insert(0, steam_root)
+    elif steam_root:
+        candidates.append(steam_root)
+
+    for candidate in candidates:
+        if candidate and os.path.isdir(candidate):
+            return candidate
+    return None
+
+
 def resolve_windows_launch_command_and_env(
     target_path: str,
     *,
@@ -462,9 +505,7 @@ def resolve_windows_launch_command_and_env(
 
     if use_portproton:
         command = [resolve_portproton_command(config_str), "run", target_path]
-        if wineprefix and env is not None and not env.get("WINEPREFIX"):
-            env["WINEPREFIX"] = wineprefix
-        return command, env
+        return command, _with_wineprefix(env, base_env, wineprefix)
 
     if system == "Linux" and not custom_wine_path and compat_data_path:
         proton_exe = proton_finder(steam_root)
@@ -472,22 +513,11 @@ def resolve_windows_launch_command_and_env(
             if env is None:
                 env = dict(os.environ if base_env is None else base_env)
             env["STEAM_COMPAT_DATA_PATH"] = compat_data_path
-            home = os.path.expanduser("~")
-            for client_root in (
-                steam_root,
-                env.get("STEAM_COMPAT_CLIENT_INSTALL_PATH"),
-                os.path.join(home, ".local", "share", "Steam"),
-                os.path.join(home, ".steam", "steam"),
-                os.path.join(home, ".steam", "root"),
-            ):
-                if client_root and os.path.isdir(client_root):
-                    env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = client_root
-                    break
+            client_root = _find_steam_client_root(steam_root, env)
+            if client_root:
+                env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = client_root
             logger.info("Using Steam Proton (%s) with compatdata: %s", proton_exe, compat_data_path)
             return [proton_exe, "run", target_path], env
 
     command = [resolve_wine_command(config_str), target_path]
-    if wineprefix and env is not None and not env.get("WINEPREFIX"):
-        env["WINEPREFIX"] = wineprefix
-        logger.info("Using WINEPREFIX from game data path: %s", wineprefix)
-    return command, env
+    return command, _with_wineprefix(env, base_env, wineprefix)

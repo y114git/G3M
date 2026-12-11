@@ -270,3 +270,60 @@ def test_resolve_windows_launch_command_and_env_uses_proton_or_wineprefix(tmp_pa
     assert cmd5[1] == exe
     assert env5 is not None
     assert "WINEPREFIX" not in env5
+
+
+def test_resolve_windows_launch_command_and_env_macos_and_windows(tmp_path):
+    exe = "/Users/alice/Games/Frickbears3/FRICKBEARS3.exe"
+    mac_prefix = "/Users/alice/CrossOver/Bottles/MyGame/drive_c/users/crossover/AppData/Local/Game"
+
+    # macOS with Wine/CrossOver prefix -> sets WINEPREFIX even when base env is None
+    cmd, env = resolve_windows_launch_command_and_env(
+        exe,
+        system="Darwin",
+        game_data_path=mac_prefix,
+        base_env={"PATH": "/usr/bin"},
+    )
+    assert cmd[1] == exe
+    assert env is not None
+    assert env["WINEPREFIX"] == "/Users/alice/CrossOver/Bottles/MyGame"
+
+    # macOS without Wine prefix -> keeps env as None
+    cmd_plain, env_plain = resolve_windows_launch_command_and_env(
+        exe,
+        system="Darwin",
+        game_data_path=str(tmp_path),
+        base_env={"PATH": "/usr/bin"},
+    )
+    assert cmd_plain[1] == exe
+    assert env_plain is None
+
+    # Windows native -> returns target executable with None env
+    win_exe = r"C:\Games\Frickbears3\FRICKBEARS3.exe"
+    assert resolve_windows_launch_command_and_env(
+        win_exe,
+        system="Windows",
+        game_data_path=r"C:\Users\alice\AppData\Local\Frickbears3",
+        base_env={"PATH": r"C:\Windows\System32"},
+    ) == ([win_exe], None)
+
+
+def test_resolve_windows_launch_command_and_env_secondary_steam_library_picks_client_root(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    real_steam = home / ".local" / "share" / "Steam"
+    real_steam.mkdir(parents=True)
+    lib2 = tmp_path / "mnt" / "games" / "SteamLibrary"
+    data_dir = lib2 / "steamapps" / "compatdata" / "999" / "pfx" / "drive_c" / "Game"
+    data_dir.mkdir(parents=True)
+    monkeypatch.setattr("os.path.expanduser", lambda _p: str(home))
+
+    exe = "/mnt/games/SteamLibrary/steamapps/common/Frickbears3/FRICKBEARS3.exe"
+    cmd, env = resolve_windows_launch_command_and_env(
+        exe,
+        system="Linux",
+        game_data_path=str(data_dir),
+        base_env={"PATH": "/usr/bin"},
+        proton_finder=lambda _root: "/opt/proton/proton",
+    )
+    assert cmd == ["/opt/proton/proton", "run", exe]
+    assert env is not None
+    assert env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] == str(real_steam)
