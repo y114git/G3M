@@ -56,8 +56,7 @@ from utils.process_utils import (
     build_external_process_env,
     format_filesystem_error,
     join_limited,
-    resolve_portproton_command,
-    resolve_wine_command,
+    resolve_windows_launch_command_and_env,
 )
 from workers.game_monitor_worker import GameMonitorWorker
 from workers.mod.journal_worker import ModOperationJournalThread
@@ -727,17 +726,18 @@ class GameLauncher(QObject):
                 command = [target_path]
                 launch_env = build_external_process_env(system=system)
                 if system != "Windows" and execution_runtime == "windows":
-                    use_portproton = self.app_state.local_config.get(
-                        "use_portproton", False
+                    game_mode = self.app_state.game_mode
+                    game_data_path = (
+                        game_mode.get_data_path(self.app_state.local_config)
+                        if game_mode is not None and hasattr(game_mode, "get_data_path")
+                        else ""
                     )
-                    if use_portproton:
-                        command = [
-                            resolve_portproton_command(self.app_state.local_config),
-                            "run",
-                            target_path,
-                        ]
-                    else:
-                        command.insert(0, resolve_wine_command(self.app_state.local_config))
+                    command, launch_env = resolve_windows_launch_command_and_env(
+                        target_path,
+                        system=system,
+                        local_config=self.app_state.local_config,
+                        game_data_path=game_data_path or "",
+                    )
                 creationflags = 0
                 if system == "Windows":
                     creationflags = 8

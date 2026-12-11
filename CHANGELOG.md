@@ -7,6 +7,7 @@
 - FRICKBEARS3 skins and offices install without Manual installation, like guard addons, from the Mods Browser or by dragging them into G3M. Guards keep the name and voice their author gave them.
 - **Diagnostics** is out of beta. Problems now name the mods and files involved and say what to click to fix them, the summary shows fewer and clearer counts with hints, and the technical details stay in the log.
 - Fixed long **Diagnostics** buttons being cut off in Russian and Spanish.
+- On Linux, launching a Windows game whose data folder points inside a Steam Proton or Wine prefix now uses that prefix (`STEAM_COMPAT_DATA_PATH` / `WINEPREFIX`), so existing save data is loaded instead of starting fresh.
 
 ### Version 3.4.7 — 05.12.26
 

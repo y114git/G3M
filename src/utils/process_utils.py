@@ -3,6 +3,7 @@
 import errno
 import logging
 import os
+import re
 import shutil
 from collections.abc import Iterable, Mapping
 
@@ -322,3 +323,171 @@ def format_plugin_error(
     if isinstance(error, PermissionError):
         return tr("plugins.error_permission_denied", path=getattr(error, "filename", "") or plugin_path)
     return tr("plugins.error_runtime_failed", plugin=plugin_label, error=error_code or details or "unknown error")
+
+
+def _join_posix_parts(parts: list[str], leading_slash: bool) -> str:
+    joined = "/".join(parts)
+    return ("/" + joined) if leading_slash else joined
+
+
+def extract_wine_prefix_info(game_data_path: str) -> tuple[str | None, str | None, str | None]:
+    """Return ``(wineprefix, compat_data_path, steam_root)`` inferred from ``game_data_path``."""
+    raw = str(game_data_path or "").strip()
+    if not raw:
+        return None, None, None
+    normalized = raw.replace("\\", "/").rstrip("/")
+    leading_slash = normalized.startswith("/")
+    parts = [p for p in normalized.split("/") if p]
+    if not parts:
+        return None, None, None
+
+    wineprefix: str | None = None
+    for i, part in enumerate(parts):
+        if part.lower() == "drive_c" and i > 0:
+            wineprefix = _join_posix_parts(parts[:i], leading_slash)
+            break
+    if wineprefix is None:
+        if parts[-1].lower() == "pfx" or os.path.isdir(os.path.join(raw, "drive_c")):
+            wineprefix = _join_posix_parts(parts, leading_slash)
+        elif os.path.isdir(os.path.join(raw, "pfx", "drive_c")) or (
+            len(parts) >= 2 and parts[-2].lower() == "compatdata"
+        ):
+            wineprefix = _join_posix_parts([*parts, "pfx"], leading_slash)
+
+    if wineprefix is None:
+        return None, None, None
+
+    wp_leading = wineprefix.startswith("/")
+    wp_parts = [p for p in wineprefix.split("/") if p]
+    compat_data_path: str | None = None
+    steam_root: str | None = None
+    if len(wp_parts) >= 3 and wp_parts[-1].lower() == "pfx" and wp_parts[-3].lower() == "compatdata":
+        compat_data_path = _join_posix_parts(wp_parts[:-1], wp_leading)
+        if len(wp_parts) >= 5 and wp_parts[-4].lower() == "steamapps":
+            steam_root = _join_posix_parts(wp_parts[:-4], wp_leading)
+    return wineprefix, compat_data_path, steam_root
+
+
+def _steam_library_roots(root: str) -> list[str]:
+    vdf = os.path.join(root, "steamapps", "libraryfolders.vdf")
+    if not os.path.isfile(vdf):
+        return []
+    try:
+        with open(vdf, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return []
+    return [m.group(1).replace("\\\\", "/") for m in re.finditer(r'"path"\s+"([^"]+)"', text)]
+
+
+def _proton_rank(name: str) -> tuple[int, tuple[int, ...], str]:
+    lowered = name.lower()
+    if "experimental" in lowered:
+        return (2, (), lowered)
+    nums = tuple(int(n) for n in re.findall(r"\d+", name))
+    return (1 if nums else 0, nums, lowered)
+
+
+def find_proton_executable(
+    steam_root: str | None = None,
+    *,
+    home_dir: str | None = None,
+    extra_roots: Iterable[str] = (),
+) -> str | None:
+    """Find the best available Steam Proton ``proton`` binary on Linux."""
+    home = home_dir or os.path.expanduser("~")
+    seed_roots = [
+        steam_root or "",
+        os.environ.get("STEAM_COMPAT_CLIENT_INSTALL_PATH", ""),
+        os.path.join(home, ".local", "share", "Steam"),
+        os.path.join(home, ".steam", "steam"),
+        os.path.join(home, ".steam", "root"),
+        os.path.join(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
+        *extra_roots,
+    ]
+    roots: list[str] = []
+    seen: set[str] = set()
+    for candidate in seed_roots:
+        c = candidate.strip()
+        if not c or c in seen or not os.path.isdir(c):
+            continue
+        seen.add(c)
+        roots.append(c)
+        for lib in _steam_library_roots(c):
+            if lib not in seen and os.path.isdir(lib):
+                seen.add(lib)
+                roots.append(lib)
+
+    best: tuple[tuple[int, tuple[int, ...], str], str] | None = None
+    for root in roots:
+        for parent in (
+            os.path.join(root, "steamapps", "common"),
+            os.path.join(root, "compatibilitytools.d"),
+        ):
+            if not os.path.isdir(parent):
+                continue
+            try:
+                entries = os.listdir(parent)
+            except OSError:
+                continue
+            for entry in entries:
+                if "proton" not in entry.lower():
+                    continue
+                proton_bin = os.path.join(parent, entry, "proton")
+                if os.path.isfile(proton_bin):
+                    rank = _proton_rank(entry)
+                    if best is None or rank > best[0]:
+                        best = (rank, proton_bin)
+    return best[1] if best else None
+
+
+def resolve_windows_launch_command_and_env(
+    target_path: str,
+    *,
+    system: str,
+    local_config: Mapping[str, object] | None = None,
+    game_data_path: str = "",
+    base_env: Mapping[str, str] | None = None,
+    proton_finder=find_proton_executable,
+) -> tuple[list[str], dict[str, str] | None]:
+    """Build command and environment for launching a Windows game on Windows, Linux, or macOS."""
+    config_str: dict[str, str] = {str(k): str(v or "") for k, v in (local_config or {}).items()}
+    env = build_external_process_env(system=system, base_env=base_env)
+    if system == "Windows":
+        return [target_path], env
+
+    wineprefix, compat_data_path, steam_root = extract_wine_prefix_info(game_data_path)
+    use_portproton = bool((local_config or {}).get("use_portproton", False))
+    custom_wine_path = config_str.get("custom_wine_path", "").strip()
+
+    if use_portproton:
+        command = [resolve_portproton_command(config_str), "run", target_path]
+        if wineprefix and env is not None and not env.get("WINEPREFIX"):
+            env["WINEPREFIX"] = wineprefix
+        return command, env
+
+    if system == "Linux" and not custom_wine_path and compat_data_path:
+        proton_exe = proton_finder(steam_root)
+        if proton_exe:
+            if env is None:
+                env = dict(os.environ if base_env is None else base_env)
+            env["STEAM_COMPAT_DATA_PATH"] = compat_data_path
+            home = os.path.expanduser("~")
+            for client_root in (
+                steam_root,
+                env.get("STEAM_COMPAT_CLIENT_INSTALL_PATH"),
+                os.path.join(home, ".local", "share", "Steam"),
+                os.path.join(home, ".steam", "steam"),
+                os.path.join(home, ".steam", "root"),
+            ):
+                if client_root and os.path.isdir(client_root):
+                    env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = client_root
+                    break
+            logger.info("Using Steam Proton (%s) with compatdata: %s", proton_exe, compat_data_path)
+            return [proton_exe, "run", target_path], env
+
+    command = [resolve_wine_command(config_str), target_path]
+    if wineprefix and env is not None and not env.get("WINEPREFIX"):
+        env["WINEPREFIX"] = wineprefix
+        logger.info("Using WINEPREFIX from game data path: %s", wineprefix)
+    return command, env

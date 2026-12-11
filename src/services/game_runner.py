@@ -49,8 +49,7 @@ from utils.path_utils import (
 from utils.process_utils import (
     build_external_process_env,
     format_external_process_error,
-    resolve_portproton_command,
-    resolve_wine_command,
+    resolve_windows_launch_command_and_env,
 )
 
 logger = logging.getLogger("shortcut_runner")
@@ -428,15 +427,18 @@ def _launch_game(
             raise RuntimeError(friendly_error) from e
     else:
         if system != "Windows" and execution_runtime == "windows":
-            use_portproton = shortcut_config.get("use_portproton", False)
-            if use_portproton:
-                command = [
-                    resolve_portproton_command(local_config),
-                    "run",
-                    launch_target,
-                ]
-            else:
-                command.insert(0, resolve_wine_command(local_config))
+            merged_config = {
+                **local_config,
+                "use_portproton": shortcut_config.get(
+                    "use_portproton", local_config.get("use_portproton", False)
+                ),
+            }
+            command, launch_env = resolve_windows_launch_command_and_env(
+                launch_target,
+                system=system,
+                local_config=merged_config,
+                game_data_path=game_mode.get_data_path(local_config) or "",
+            )
         if system == "Windows":
             creationflags = subprocess.DETACHED_PROCESS
         try:

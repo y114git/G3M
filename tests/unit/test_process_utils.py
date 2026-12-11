@@ -6,10 +6,13 @@ from services.localization_service import tr
 from utils.process_utils import (
     bounded_output_preview,
     build_external_process_env,
+    extract_wine_prefix_info,
+    find_proton_executable,
     format_filesystem_error,
     format_network_error,
     format_plugin_error,
     resolve_portproton_command,
+    resolve_windows_launch_command_and_env,
 )
 
 
@@ -148,3 +151,122 @@ def test_resolve_portproton_command_falls_back_when_configured_value_is_whitespa
         )
         == "portproton"
     )
+
+
+def test_extract_wine_prefix_info_detects_proton_compatdata_and_custom_wine_prefixes():
+    proton_data = (
+        "/home/alice/.local/share/Steam/steamapps/compatdata/123456"
+        "/pfx/drive_c/users/steamuser/AppData/Local/Frickbears3"
+    )
+    assert extract_wine_prefix_info(proton_data) == (
+        "/home/alice/.local/share/Steam/steamapps/compatdata/123456/pfx",
+        "/home/alice/.local/share/Steam/steamapps/compatdata/123456",
+        "/home/alice/.local/share/Steam",
+    )
+
+    assert extract_wine_prefix_info(
+        "/mnt/games/SteamLibrary/steamapps/compatdata/999/pfx"
+    ) == (
+        "/mnt/games/SteamLibrary/steamapps/compatdata/999/pfx",
+        "/mnt/games/SteamLibrary/steamapps/compatdata/999",
+        "/mnt/games/SteamLibrary",
+    )
+
+    assert extract_wine_prefix_info(
+        "/home/alice/my_wine/drive_c/users/alice/AppData/Local/Frickbears3"
+    ) == ("/home/alice/my_wine", None, None)
+
+    assert extract_wine_prefix_info("/home/alice/.local/share/Frickbears3") == (
+        None,
+        None,
+        None,
+    )
+
+
+def test_find_proton_executable_prefers_experimental_and_library_protons(tmp_path):
+    steam = tmp_path / "Steam"
+    lib2 = tmp_path / "Lib2"
+    (steam / "steamapps").mkdir(parents=True)
+    (steam / "steamapps" / "libraryfolders.vdf").write_text(
+        f'"libraryfolders" {{ "1" {{ "path" "{str(lib2).replace(chr(92), "/")}" }} }}',
+        encoding="utf-8",
+    )
+    p9 = steam / "steamapps" / "common" / "Proton 9.0" / "proton"
+    p9.parent.mkdir(parents=True)
+    p9.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    p_exp = lib2 / "steamapps" / "common" / "Proton - Experimental" / "proton"
+    p_exp.parent.mkdir(parents=True)
+    p_exp.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    found = find_proton_executable(str(steam), home_dir=str(tmp_path))
+    assert found is not None
+    assert "Proton - Experimental" in found
+
+
+def test_resolve_windows_launch_command_and_env_uses_proton_or_wineprefix(tmp_path):
+    compat = "/home/alice/.local/share/Steam/steamapps/compatdata/42"
+    data_dir = f"{compat}/pfx/drive_c/users/steamuser/AppData/Local/Frickbears3"
+    exe = "/home/alice/Games/Frickbears3/FRICKBEARS3.exe"
+
+    # 1. Proton compatdata + Proton binary found -> runs via Proton
+    cmd, env = resolve_windows_launch_command_and_env(
+        exe,
+        system="Linux",
+        game_data_path=data_dir,
+        base_env={"PATH": "/usr/bin"},
+        proton_finder=lambda _root: "/opt/proton/proton",
+    )
+    assert cmd == ["/opt/proton/proton", "run", exe]
+    assert env is not None
+    assert env["STEAM_COMPAT_DATA_PATH"] == compat
+    assert "WINEPREFIX" not in env
+
+    # 2. Proton compatdata + custom Wine configured -> runs custom Wine with WINEPREFIX
+    cmd2, env2 = resolve_windows_launch_command_and_env(
+        exe,
+        system="Linux",
+        local_config={"custom_wine_path": "/usr/bin/wine-ge"},
+        game_data_path=data_dir,
+        base_env={"PATH": "/usr/bin"},
+        proton_finder=lambda _root: "/opt/proton/proton",
+    )
+    assert cmd2 == ["/usr/bin/wine-ge", exe]
+    assert env2 is not None
+    assert env2["WINEPREFIX"] == f"{compat}/pfx"
+
+    # 3. Custom Wine prefix -> sets WINEPREFIX for wine
+    cmd3, env3 = resolve_windows_launch_command_and_env(
+        exe,
+        system="Linux",
+        game_data_path="/home/alice/winepfx/drive_c/users/alice/AppData/Local/Game",
+        base_env={"PATH": "/usr/bin"},
+        proton_finder=lambda _root: None,
+    )
+    assert cmd3[1] == exe
+    assert env3 is not None
+    assert env3["WINEPREFIX"] == "/home/alice/winepfx"
+
+    # 4. PortProton -> sets WINEPREFIX when prefix exists
+    cmd4, env4 = resolve_windows_launch_command_and_env(
+        exe,
+        system="Linux",
+        local_config={"use_portproton": True},
+        game_data_path=data_dir,
+        base_env={"PATH": "/usr/bin"},
+    )
+    assert cmd4 == ["portproton", "run", exe]
+    assert env4 is not None
+    assert env4["WINEPREFIX"] == f"{compat}/pfx"
+
+    # 5. Normal non-prefix path -> no WINEPREFIX
+    cmd5, env5 = resolve_windows_launch_command_and_env(
+        exe,
+        system="Linux",
+        game_data_path=str(tmp_path),
+        base_env={"PATH": "/usr/bin"},
+        proton_finder=lambda _root: None,
+    )
+    assert cmd5[1] == exe
+    assert env5 is not None
+    assert "WINEPREFIX" not in env5
