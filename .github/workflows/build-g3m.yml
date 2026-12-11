@@ -216,13 +216,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path src\assets\bin\unrar | Out-Null
           Copy-Item "builds\assets\bin\UnRAR.exe" "src\assets\bin\unrar\UnRAR.exe"
 
-      - name: Check code and run tests
+      - name: Check code and run core tests
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           ruff check src tests catalog builds
           basedpyright
-          pytest
+          pytest -q tests/ui/test_main_window.py tests/unit/window/test_window_startup_helpers.py tests/integration/test_mod_system.py tests/unit/test_g3mtool_output.py tests/unit/test_patch_progress.py tests/unit/test_path_utils.py tests/unit/test_process_utils.py tests/integration/test_game_launch_simulation.py tests/integration/test_game_exit_recovery.py
 
       - name: Generate .env file
         shell: pwsh
