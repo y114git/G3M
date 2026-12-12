@@ -67,60 +67,35 @@ env:
   DRP_CLIENT_ID: ${{ secrets.DRP_CLIENT_ID }}
 
 jobs:
+  prepare:
+    name: Select platforms
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.value }}
+    steps:
+      - id: matrix
+        shell: pwsh
+        run: |
+          $include = @(
+            @{ label = 'Linux x64'; runs_on = 'ubuntu-24.04'; architecture = 'x64'; artifact_name = 'G3M-Linux-x86_64'; g3mtool_runtime = 'linux-x64'; g3mtool_dir = 'src/assets/bin/g3mtool_linux'; startup_target = 'archive_content/G3M' },
+            @{ label = 'Linux arm64'; runs_on = 'ubuntu-24.04-arm'; architecture = 'arm64'; artifact_name = 'G3M-Linux-arm64'; g3mtool_runtime = 'linux-arm64'; g3mtool_dir = 'src/assets/bin/g3mtool_linux'; startup_target = 'archive_content/G3M' },
+            @{ label = 'macOS x64'; runs_on = 'macos-15-intel'; architecture = 'x64'; artifact_name = 'G3M-macOS-x86_64'; g3mtool_runtime = 'osx-x64'; g3mtool_dir = 'src/assets/bin/g3mtool_macos'; startup_target = 'G3M.app/Contents/MacOS/G3M' },
+            @{ label = 'macOS arm64'; runs_on = 'macos-15'; architecture = 'arm64'; artifact_name = 'G3M-macOS-arm64'; g3mtool_runtime = 'osx-arm64'; g3mtool_dir = 'src/assets/bin/g3mtool_macos'; startup_target = 'G3M.app/Contents/MacOS/G3M' },
+            @{ label = 'Windows x64'; runs_on = 'windows-latest'; architecture = 'x64'; artifact_name = 'G3M-Windows-x86_64'; g3mtool_runtime = 'win-x64'; g3mtool_dir = 'src/assets/bin/g3mtool_windows'; startup_target = 'G3M.exe'; installer_architecture = 'x64compatible'; installer_architecture_name = 'x86_64' }
+          )
+          if ('${{ inputs.legacy_pyqt }}' -ne 'true') {
+            $include += @{ label = 'Windows arm64'; runs_on = 'windows-11-arm'; architecture = 'arm64'; artifact_name = 'G3M-Windows-arm64'; g3mtool_runtime = 'win-arm64'; g3mtool_dir = 'src/assets/bin/g3mtool_windows'; startup_target = 'G3M.exe'; installer_architecture = 'arm64'; installer_architecture_name = 'arm64' }
+          }
+          $json = @{ include = $include } | ConvertTo-Json -Compress -Depth 4
+          "value=$json" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
   build:
     name: ${{ matrix.label }} · Build & Test
+    needs: prepare
     runs-on: ${{ matrix.runs_on }}
-    if: ${{ !(inputs.legacy_pyqt && matrix.g3mtool_runtime == 'win-arm64') }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - label: Linux x64
-            runs_on: ubuntu-24.04
-            architecture: x64
-            artifact_name: G3M-Linux-x86_64
-            g3mtool_runtime: linux-x64
-            g3mtool_dir: src/assets/bin/g3mtool_linux
-            startup_target: archive_content/G3M
-          - label: Linux arm64
-            runs_on: ubuntu-24.04-arm
-            architecture: arm64
-            artifact_name: G3M-Linux-arm64
-            g3mtool_runtime: linux-arm64
-            g3mtool_dir: src/assets/bin/g3mtool_linux
-            startup_target: archive_content/G3M
-          - label: macOS x64
-            runs_on: macos-15-intel
-            architecture: x64
-            artifact_name: G3M-macOS-x86_64
-            g3mtool_runtime: osx-x64
-            g3mtool_dir: src/assets/bin/g3mtool_macos
-            startup_target: G3M.app/Contents/MacOS/G3M
-          - label: macOS arm64
-            runs_on: macos-15
-            architecture: arm64
-            artifact_name: G3M-macOS-arm64
-            g3mtool_runtime: osx-arm64
-            g3mtool_dir: src/assets/bin/g3mtool_macos
-            startup_target: G3M.app/Contents/MacOS/G3M
-          - label: Windows x64
-            runs_on: windows-latest
-            architecture: x64
-            artifact_name: G3M-Windows-x86_64
-            g3mtool_runtime: win-x64
-            g3mtool_dir: src/assets/bin/g3mtool_windows
-            startup_target: G3M.exe
-            installer_architecture: x64compatible
-            installer_architecture_name: x86_64
-          - label: Windows arm64
-            runs_on: windows-11-arm
-            architecture: arm64
-            artifact_name: G3M-Windows-arm64
-            g3mtool_runtime: win-arm64
-            g3mtool_dir: src/assets/bin/g3mtool_windows
-            startup_target: G3M.exe
-            installer_architecture: arm64
-            installer_architecture_name: arm64
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
 
