@@ -228,6 +228,24 @@ def _protocol_executable() -> str:
     return f'"{sys.executable}" "{main_script_path}"'
 
 
+def _install_linux_desktop_icon() -> str:
+    src_icon = resource_path("assets/icons/icon.png")
+    if not os.path.isfile(src_icon):
+        return ""
+    icons_dir = os.path.expanduser("~/.local/share/icons/hicolor/256x256/apps")
+    os.makedirs(icons_dir, exist_ok=True)
+    dst_icon = os.path.join(icons_dir, "g3m.png")
+    try:
+        if os.path.isfile(dst_icon):
+            with open(src_icon, "rb") as f_src, open(dst_icon, "rb") as f_dst:
+                if f_src.read() == f_dst.read():
+                    return dst_icon
+    except OSError:
+        logger.debug("Could not compare existing desktop icon, reinstalling", exc_info=True)
+    shutil.copy2(src_icon, dst_icon)
+    return dst_icon
+
+
 def register_url_protocol():
     executable_path = _protocol_executable()
     system = platform.system()
@@ -247,14 +265,23 @@ def register_url_protocol():
                         command = f'{executable_path} "%1"'
                         winreg.SetValue(command_key, "", winreg.REG_SZ, command)
         elif system == "Linux":
-            desktop_file_content = (
-                "[Desktop Entry]\n"
-                f"Name={URL_PROTOCOL_DESKTOP_ENTRY_NAME}\n"
-                f"Exec={executable_path} %u\n"
-                "Type=Application\n"
-                "Terminal=false\n"
-                f"MimeType={';'.join(URL_PROTOCOL_MIME_TYPES)};\n"
-            )
+            icon_path = _install_linux_desktop_icon()
+            lines = [
+                "[Desktop Entry]",
+                f"Name={URL_PROTOCOL_DESKTOP_ENTRY_NAME}",
+                "Comment=Mod manager for GameMaker games",
+                f"Exec={executable_path} %u",
+            ]
+            if icon_path:
+                lines.append(f"Icon={icon_path}")
+            lines.extend([
+                "Type=Application",
+                "Terminal=false",
+                "Categories=Game;Utility;",
+                "StartupWMClass=G3M",
+                f"MimeType={';'.join(URL_PROTOCOL_MIME_TYPES)};",
+            ])
+            desktop_file_content = "\n".join(lines) + "\n"
             apps_dir = os.path.expanduser("~/.local/share/applications")
             os.makedirs(apps_dir, exist_ok=True)
             desktop_file_path = os.path.join(apps_dir, URL_PROTOCOL_DESKTOP_FILENAME)

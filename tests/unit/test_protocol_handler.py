@@ -309,3 +309,33 @@ def test_source_run_registers_the_real_main_script():
     command = startup._protocol_executable()
 
     assert Path(command.split('" "')[-1].rstrip('"')).is_file()
+
+
+def test_register_url_protocol_linux_installs_icon_and_desktop_metadata(tmp_path, monkeypatch):
+    import os
+
+    from app import startup
+
+    monkeypatch.setattr(startup.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(startup.shutil, "which", lambda _cmd: None)
+    monkeypatch.setattr(
+        os.path,
+        "expanduser",
+        lambda p: str(tmp_path) + p[1:] if p.startswith("~") else p,
+    )
+
+    startup.register_url_protocol()
+
+    icon_file = tmp_path / ".local" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "g3m.png"
+    desktop_file = tmp_path / ".local" / "share" / "applications" / "g3m.desktop"
+    assert icon_file.is_file()
+    assert icon_file.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+    content = desktop_file.read_text(encoding="utf-8")
+    icon_lines = [line for line in content.splitlines() if line.startswith("Icon=")]
+    assert len(icon_lines) == 1
+    assert icon_lines[0].removeprefix("Icon=").replace("\\", "/") == icon_file.as_posix()
+    assert "Comment=Mod manager for GameMaker games" in content
+    assert "Categories=Game;Utility;" in content
+    assert "StartupWMClass=G3M" in content
+    assert "MimeType=x-scheme-handler/g3m;x-scheme-handler/deltahub;" in content
