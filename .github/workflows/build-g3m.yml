@@ -158,7 +158,15 @@ jobs:
 
       - name: Pin legacy PyQt 6.7.1 runtime
         if: ${{ inputs.legacy_pyqt }}
-        run: python -c "import pathlib; p = pathlib.Path('pyproject.toml'); s = p.read_text(encoding='utf-8'); assert '\"PyQt6==6.11.0\",' in s; p.write_text(s.replace('\"PyQt6==6.11.0\",', '\"PyQt6==6.7.1\",\n    \"PyQt6-Qt6==6.7.3\",', 1), encoding='utf-8')"
+        shell: bash
+        run: |
+          python - <<'PY'
+          import pathlib
+          p = pathlib.Path('pyproject.toml')
+          s = p.read_text(encoding='utf-8')
+          assert '"PyQt6==6.11.0",' in s
+          p.write_text(s.replace('"PyQt6==6.11.0",', '"PyQt6==6.7.1",\n    "PyQt6-Qt6==6.7.3",', 1), encoding='utf-8')
+          PY
 
       - name: Install Python dependencies
         run: |
