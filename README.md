@@ -8,7 +8,7 @@
 
 <h1 align="center">G3M</h1>
 <p align="center">
-  Desktop mod manager for GameMaker games.
+  Cross-platform desktop mod manager for GameMaker games (DELTARUNE, UNDERTALE, Pizza Tower, FRICKBEARS3, and custom games).
 </p>
 
 <p align="center">
