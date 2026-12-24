@@ -26,14 +26,18 @@ from config.config import (
     RICH_HTML_FONT_COLOR_RE,
     RICH_HTML_IMAGE_CACHE_MAX_SIZE,
     RICH_HTML_IMG_RE,
+    URL_PROTOCOL_SCHEMES,
 )
 from services.background_operations import background_operations
 from services.localization_service import tr
 from ui.utils.image_loader import get_image_loader_pool
 from ui.utils.thread_lifetime import release_on_owner_thread
+from utils.native_integration import open_url_native
 from utils.network_utils import get_session
 
 logger = logging.getLogger(__name__)
+
+_EXTERNAL_LINK_SCHEMES = {"http", "https", "mailto", *URL_PROTOCOL_SCHEMES}
 
 _CSS_DOTS_PER_METER = 2835
 _STYLE_BLOCK_RE = re.compile(
@@ -798,6 +802,19 @@ def load_remote_images(
         signals.loaded.connect(_on_loaded)
         runnable = _ImageFetchRunnable(url, signals)
         background_operations.start_runnable(pool, runnable)
+
+
+def open_links_externally(browser: QTextBrowser) -> None:
+    """Send clicked links to the system browser; links inside the document still scroll."""
+
+    def open_link(url: QUrl) -> None:
+        if url.scheme().lower() in _EXTERNAL_LINK_SCHEMES:
+            open_url_native(url.toString(QUrl.ComponentFormattingOption.FullyEncoded))
+        elif url.isRelative() and url.hasFragment():
+            browser.scrollToAnchor(url.fragment())
+
+    browser.setOpenLinks(False)
+    browser.anchorClicked.connect(open_link)
 
 
 def set_rich_html(

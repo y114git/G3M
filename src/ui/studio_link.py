@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import QMessageBox, QWidget
 from config.config import GAME_DATA_FILE_EXTENSIONS, STUDIO_URL
 from services.localization_service import tr
 from utils.native_integration import open_url_native
+from utils.process_utils import build_external_process_env
 
 
 def is_data_file(path: str) -> bool:
@@ -42,6 +43,7 @@ def _scheme_registered() -> bool:
             text=True,
             timeout=5,
             check=False,
+            env=build_external_process_env(system="Linux"),
         )
     except (OSError, subprocess.SubprocessError):
         return True

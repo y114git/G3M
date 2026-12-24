@@ -22,7 +22,11 @@ from services.localization_service import tr
 from ui.common.feedback import FeedbackManager
 from utils.network_utils import get_session
 from utils.path_utils import fix_macos_python_symlink, version_sort_key
-from utils.process_utils import format_filesystem_error, format_network_error
+from utils.process_utils import (
+    build_external_process_env,
+    format_filesystem_error,
+    format_network_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -438,6 +442,7 @@ fi
                 stdin=DEVNULL,
                 stdout=DEVNULL,
                 stderr=DEVNULL,
+                env=build_external_process_env(system=system),
             )
             background_operations.track_process(process, cancel=lambda: None)
         except Exception:

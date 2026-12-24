@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
 
-from PyQt6.QtCore import Qt, QUrl
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import (
     QCloseEvent,
     QFont,
@@ -38,7 +38,7 @@ from ui.common.dialog_theme import (
     get_dialog_theme_values,
     scale_stylesheet,
 )
-from ui.common.rich_html import set_rich_html
+from ui.common.rich_html import open_links_externally, set_rich_html
 from utils.mod.archive import (
     ArchiveValidationError,
     materialize_archive,
@@ -50,7 +50,6 @@ from utils.mod.readme_utils import (
     is_pdf_file,
     read_mod_readme,
 )
-from utils.native_integration import open_url_native
 
 
 def _normalize_markdown_source(content: str) -> str:
@@ -142,8 +141,7 @@ class ReadmeFileViewer(QWidget):
             layout.addWidget(self.pdf_error_label)
             return
         self.viewer = QTextBrowser(self)
-        self.viewer.setOpenExternalLinks(False)
-        self.viewer.anchorClicked.connect(self._open_link)
+        open_links_externally(self.viewer)
         self.viewer.setReadOnly(True)
         layout.addWidget(self.viewer)
 
@@ -246,11 +244,6 @@ class ReadmeFileViewer(QWidget):
 
     def dispose(self) -> None:
         self.unload_content()
-
-    def _open_link(self, url: QUrl) -> None:
-        allowed_schemes = {"http", "https", "mailto"}
-        if url and url.isValid() and url.scheme().lower() in allowed_schemes:
-            open_url_native(url.toString())
 
     def _resolve_content_path(self) -> str | None:
         if self._content_file_path:

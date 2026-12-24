@@ -21,6 +21,7 @@ from ui.common.dialog_theme import (
     apply_dialog_theme,
     get_dialog_theme_values,
 )
+from ui.common.rich_html import open_links_externally, set_rich_html
 from utils.native_integration import open_url_native
 
 logger = logging.getLogger(__name__)
@@ -48,13 +49,11 @@ class AnnouncePanel(QWidget):
         layout.setSpacing(15)
         layout.setContentsMargins(0, 0, 0, 0)
         self.text_browser = QTextBrowser()
-        self.text_browser.setOpenExternalLinks(True)
+        open_links_externally(self.text_browser)
         document = self.text_browser.document()
         if document is not None:
             document.setDefaultStyleSheet("p { margin: 0.5em 0; }")
         try:
-            from ui.common.rich_html import set_rich_html
-
             set_rich_html(self.text_browser, self._announce.get("message", ""))
         except Exception as e:
             logger.debug(f"set_rich_html failed, falling back to setHtml: {e}")

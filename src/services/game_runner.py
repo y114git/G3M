@@ -37,7 +37,7 @@ from services.plugins.shortcut_service import (
 )
 from utils.log_format import ConciseFormatter
 from utils.mod.archive import ArchiveVirtualPath
-from utils.native_integration import open_url_native
+from utils.native_integration import open_url_native, start_detached
 from utils.path_utils import (
     find_chapter_resource_dir,
     get_profile_mods_root,
@@ -359,14 +359,7 @@ def _launch_game(
 
     if use_steam and game_mode.steam_app_id:
         steam_url = f"steam://rungameid/{game_mode.steam_app_id}"
-        system = platform.system()
-        if system == "Linux":
-            try:
-                process = subprocess.Popen(["steam", steam_url])
-                background_operations.track_process(process, cancel=lambda: None)
-            except FileNotFoundError:
-                open_url_native(steam_url)
-        else:
+        if platform.system() != "Linux" or not start_detached(["steam", steam_url]):
             open_url_native(steam_url)
         logger.info(f"Launched via Steam: {steam_url}")
         _wait_for_game_exit(None, process_names, baseline_processes)

@@ -140,7 +140,8 @@ class BackgroundOperationManager:
 
         def wait_and_release() -> None:
             try:
-                process.wait()
+                if code := process.wait():
+                    logger.warning("%s exited with code %s", process.args, code)
             except (AttributeError, OSError, RuntimeError):
                 logger.debug("Unable to wait for background process", exc_info=True)
             finally:

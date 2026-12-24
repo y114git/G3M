@@ -18,7 +18,6 @@ from typing import Any, cast
 from PyQt6.QtCore import (
     QLibraryInfo,
     QLockFile,
-    QProcess,
     QStandardPaths,
     QtMsgType,
     QTranslator,
@@ -46,6 +45,7 @@ from config.config import (
 from services.game_detection_service import get_running_game_process_name
 from services.localization_service import localization_service, tr
 from utils.log_format import ConciseFormatter
+from utils.native_integration import start_detached
 from utils.path_utils import get_launcher_dir, resource_path
 
 logger = logging.getLogger(__name__)
@@ -289,13 +289,8 @@ def register_url_protocol():
                 f.write(desktop_file_content)
             if shutil.which("xdg-mime"):
                 for mime_type in URL_PROTOCOL_MIME_TYPES:
-                    QProcess.startDetached(
-                        "xdg-mime",
-                        [
-                            "default",
-                            URL_PROTOCOL_DESKTOP_FILENAME,
-                            mime_type,
-                        ],
+                    start_detached(
+                        ["xdg-mime", "default", URL_PROTOCOL_DESKTOP_FILENAME, mime_type]
                     )
     except Exception as e:
         logger.warning(f"Failed to register URL protocol handler: {e}", exc_info=True)

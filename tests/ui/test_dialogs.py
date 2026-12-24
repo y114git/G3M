@@ -421,6 +421,23 @@ class TestChangelogDialog:
         assert hasattr(dialog, 'close_button')
         _close_dialog(qapp, dialog)
 
+    def test_changelog_links_open_in_the_system_browser(self, qapp):
+        from ui.dialogs.changelog_dialog import ChangelogDialog
+        dialog = ChangelogDialog(None, '')
+        dialog.text_browser.setPlainText("kept")
+        with patch("ui.common.rich_html.open_url_native") as open_url:
+            dialog.text_browser.anchorClicked.emit(QUrl("https://example.com/a%20b?c=d"))
+            dialog.text_browser.anchorClicked.emit(QUrl("file:///etc/passwd"))
+            dialog.text_browser.anchorClicked.emit(QUrl("#section"))
+            dialog.text_browser.anchorClicked.emit(QUrl("g3m://install"))
+        assert [call.args[0] for call in open_url.call_args_list] == [
+            "https://example.com/a%20b?c=d",
+            "g3m://install",
+        ]
+        assert not dialog.text_browser.openLinks()
+        assert dialog.text_browser.toPlainText() == "kept"
+        _close_dialog(qapp, dialog)
+
 
 class TestLogViewerDialog:
     """Tests for dialogs."""

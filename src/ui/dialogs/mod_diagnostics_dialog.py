@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from PyQt6.QtCore import QSignalBlocker, Qt, QUrl, pyqtSignal
-from PyQt6.QtGui import QCloseEvent, QColor, QDesktopServices
+from PyQt6.QtGui import QCloseEvent, QColor
 from PyQt6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -72,7 +72,7 @@ from utils.mod.operation_plan import (
     build_profile_operation_plan,
 )
 from utils.mod.utils import get_mod_id, get_mod_name
-from utils.native_integration import get_save_file_name
+from utils.native_integration import get_save_file_name, open_path_native
 from utils.path_utils import resolve_execution_runtime, resolve_game_executable
 from utils.problem_text import describe_finding
 
@@ -1285,7 +1285,7 @@ class ModDiagnosticsDialog(DynamicDialog):
             else impact.target_path
         )
         if path and os.path.exists(path):
-            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+            open_path_native(os.path.normpath(path))
 
     def _build_text_file_diff(self, impact) -> str:
         if not impact.existing or not impact.analyzable:
@@ -1460,7 +1460,7 @@ class ModDiagnosticsDialog(DynamicDialog):
             if files:
                 self._open_g3mpatch_file(impact, files[0])
             elif impact.patch_path and os.path.exists(impact.patch_path):
-                QDesktopServices.openUrl(QUrl.fromLocalFile(impact.patch_path))
+                open_path_native(os.path.normpath(impact.patch_path))
 
     def _resource_files_for_entry(
         self, impact: DataImpact, entry: dict[str, Any]
@@ -1495,7 +1495,7 @@ class ModDiagnosticsDialog(DynamicDialog):
     def _open_g3mpatch_file(self, impact: DataImpact, file_path: str) -> None:
         out_path = self._extract_g3mpatch_file(impact, file_path)
         if out_path:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(out_path))
+            open_path_native(os.path.normpath(out_path))
 
     def _extract_g3mpatch_file(self, impact: DataImpact, file_path: str) -> str:
         if not impact.patch_path or not file_path:

@@ -25,15 +25,29 @@ def test_open_url_native_uses_shell_execute_on_windows(monkeypatch):
 def test_open_path_native_uses_subprocess_on_linux(monkeypatch):
     calls = []
 
-    def fake_popen(command):
-        calls.append(command)
-        return object()
+    def fake_popen(command, **kwargs):
+        calls.append((command, kwargs["env"]))
+        return types.SimpleNamespace(wait=lambda: 0)
 
     monkeypatch.setattr(native_integration.os, "name", "posix")
     monkeypatch.setattr(native_integration.sys, "platform", "linux")
+    monkeypatch.setattr(native_integration.platform, "system", lambda: "Linux")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/bundle")
+    monkeypatch.delenv("LD_LIBRARY_PATH_ORIG", raising=False)
     monkeypatch.setattr(native_integration.subprocess, "Popen", fake_popen)
     assert native_integration.open_path_native("/var/example") is True
-    assert calls == [["xdg-open", "/var/example"]]
+    [(command, env)] = calls
+    assert command == ["xdg-open", "/var/example"]
+    assert "LD_LIBRARY_PATH" not in env
+
+
+def test_open_path_native_reports_a_missing_opener(monkeypatch):
+    def missing(*_args, **_kwargs):
+        raise FileNotFoundError("xdg-open")
+
+    monkeypatch.setattr(native_integration.os, "name", "posix")
+    monkeypatch.setattr(native_integration.subprocess, "Popen", missing)
+    assert native_integration.open_path_native("/var/example") is False
 
 
 def test_get_open_file_name_uses_qt_dialog_without_tkinter(monkeypatch):

@@ -1149,8 +1149,8 @@ class TestLaunchManager:
             patch("services.launch_service.platform.system", return_value="Linux"),
             patch("services.launch_service.ManagedQThread", return_value=Mock()),
             patch("services.launch_service.GameMonitorWorker", return_value=Mock()),
-            patch.object(
-                launcher, "_start_detached_command", return_value=True
+            patch(
+                "services.launch_service.start_detached", return_value=True
             ) as start_detached,
             patch("services.launch_service.open_url_native"),
         ):
@@ -1158,7 +1158,7 @@ class TestLaunchManager:
                 {"target": "steam://rungameid/1690940", "cwd": None, "type": "url"}
             )
 
-        start_detached.assert_called_once_with("steam", ["steam://rungameid/1690940"])
+        start_detached.assert_called_once_with(["steam", "steam://rungameid/1690940"])
 
     def test_check_game_running_restores_window_before_cleanup_finishes(
         self, app_state, feedback_service
@@ -1215,18 +1215,17 @@ class TestLaunchManager:
             patch("services.launch_service.platform.system", return_value="Linux"),
             patch("services.launch_service.ManagedQThread", return_value=Mock()),
             patch("services.launch_service.GameMonitorWorker", return_value=Mock()),
-            patch.object(
-                launcher, "_start_detached_command", side_effect=[False, True]
+            patch(
+                "services.launch_service.start_detached", return_value=False
             ) as start_detached,
+            patch("services.launch_service.open_url_native") as open_url,
         ):
             launcher._execute_game(
                 {"target": "steam://rungameid/1690940", "cwd": None, "type": "url"}
             )
 
-        assert start_detached.call_args_list == [
-            (("steam", ["steam://rungameid/1690940"]),),
-            (("xdg-open", ["steam://rungameid/1690940"]),),
-        ]
+        start_detached.assert_called_once_with(["steam", "steam://rungameid/1690940"])
+        open_url.assert_called_once_with("steam://rungameid/1690940")
 
     def test_execute_game_sanitizes_linux_env_for_subprocess_launch(
         self, app_state, feedback_service

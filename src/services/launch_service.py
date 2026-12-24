@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from PyQt6.QtCore import QObject, QProcess, QTimer, pyqtSignal
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor
 
 from config.config import UI_COLORS
@@ -44,7 +44,7 @@ from utils.mod.operation_plan import (
     PlanFinding,
 )
 from utils.mod.relations import analyze_mod_relations, recommend_mod_arrangement
-from utils.native_integration import open_url_native
+from utils.native_integration import open_url_native, start_detached
 from utils.path_utils import (
     find_chapter_resource_dir,
     is_path_in_steam_common,
@@ -680,13 +680,7 @@ class GameLauncher(QObject):
                 self._start_game_monitor(
                     None, vanilla_mode, process_names, baseline_processes
                 )
-                system = platform.system()
-                if system == "Linux":
-                    if not self._start_detached_command("steam", [target_path]):
-                        self._start_detached_command("xdg-open", [target_path])
-                elif system == "Darwin":
-                    self._start_detached_command("open", [target_path])
-                else:
+                if platform.system() != "Linux" or not start_detached(["steam", target_path]):
                     open_url_native(target_path)
                 self.status_changed.emit(
                     tr("status.launching_via_steam"), self._launch_status_color()
@@ -796,27 +790,6 @@ class GameLauncher(QObject):
             target_stem, _ = os.path.splitext(target_name)
             names.extend((target_name, target_stem))
         return tuple(name for name in dict.fromkeys(names) if name)
-
-    @staticmethod
-    def _start_detached_command(program: str, arguments: list[str]) -> bool:
-        try:
-            started = QProcess.startDetached(program, arguments)
-            if isinstance(started, tuple):
-                return bool(started[0])
-            return bool(started)
-        except Exception:
-            try:
-                process = subprocess.Popen(
-                    [program, *arguments],
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-                background_operations.track_process(process, cancel=lambda: None)
-                return True
-            except Exception:
-                return False
 
     def _on_game_process_finished(self, vanilla_mode: bool):
         background_operations.release_process(self._game_process)

@@ -3,6 +3,7 @@
 import ctypes
 import logging
 import os
+import platform
 import subprocess
 import sys
 
@@ -10,6 +11,7 @@ from PyQt6.QtWidgets import QFileDialog
 
 from services.background_operations import background_operations
 from utils.path_utils import get_user_data_root
+from utils.process_utils import build_external_process_env
 
 logger = logging.getLogger(__name__)
 
@@ -124,43 +126,38 @@ def get_existing_directory(parent, caption: str, directory: str = "") -> str:
     return str(selected or "")
 
 
-def open_url_native(url: str) -> bool:
-    if not url:
-        return False
+def start_detached(command: list[str]) -> bool:
+    """Start a system program without the libraries and plugins of the packaged app."""
     try:
-        if os.name == "nt":
-            return (
-                ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 1)
-                > 32
-            )
-        command = ["open" if sys_platform_is_macos() else "xdg-open", url]
-        background_operations.track_process(
-            subprocess.Popen(command), cancel=lambda: None
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            env=build_external_process_env(system=platform.system()),
         )
-        return True
-    except Exception as error:
-        logger.error("Failed to open URL %s: %s", url, error, exc_info=True)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        logger.warning("Failed to start %s: %s", command, error)
         return False
+    background_operations.track_process(process, cancel=lambda: None)
+    return True
 
 
-def open_path_native(path: str) -> bool:
-    if not path:
+def open_url_native(target: str) -> bool:
+    """Open a URL, file or folder with the program the system has for it."""
+    if not target:
         return False
+    if os.name != "nt":
+        return start_detached(["open" if sys.platform == "darwin" else "xdg-open", target])
     try:
-        if os.name == "nt":
-            return (
-                ctypes.windll.shell32.ShellExecuteW(None, "open", path, None, None, 1)
-                > 32
-            )
-        command = ["open" if sys_platform_is_macos() else "xdg-open", path]
-        background_operations.track_process(
-            subprocess.Popen(command), cancel=lambda: None
+        return (
+            ctypes.windll.shell32.ShellExecuteW(None, "open", target, None, None, 1)
+            > 32
         )
-        return True
     except Exception as error:
-        logger.error("Failed to open path %s: %s", path, error, exc_info=True)
+        logger.error("Failed to open %s: %s", target, error, exc_info=True)
         return False
 
 
-def sys_platform_is_macos() -> bool:
-    return sys.platform == "darwin"
+open_path_native = open_url_native

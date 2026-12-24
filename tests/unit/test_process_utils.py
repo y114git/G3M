@@ -1,5 +1,7 @@
 """Unit tests for test process utils."""
 
+import os
+
 import requests
 
 from services.localization_service import tr
@@ -63,6 +65,21 @@ def test_build_external_process_env_removes_ld_library_path_when_orig_missing():
     assert result is not None
     assert "LD_LIBRARY_PATH" not in result
     assert result["PATH"] == "/usr/bin"
+
+
+def test_build_external_process_env_drops_everything_that_points_into_the_bundle(monkeypatch):
+    monkeypatch.setattr("sys._MEIPASS", "/run/_MEI1", raising=False)
+    env = {
+        "QT_PLUGIN_PATH": "/run/_MEI1/PyQt6/Qt6/plugins",
+        "XDG_DATA_DIRS": os.pathsep.join(("/run/_MEI1/share", "/usr/local/share", "/usr/share")),
+        "_PYI_ARCHIVE_FILE": "/opt/G3M",
+        "HOME": "/home/player",
+    }
+
+    assert build_external_process_env(system="Linux", base_env=env) == {
+        "XDG_DATA_DIRS": os.pathsep.join(("/usr/local/share", "/usr/share")),
+        "HOME": "/home/player",
+    }
 
 
 def test_build_external_process_env_returns_none_outside_linux():

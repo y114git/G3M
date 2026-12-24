@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import shutil
+import sys
 from collections.abc import Iterable, Mapping
 
 from services.localization_service import tr
@@ -85,6 +86,8 @@ def build_external_process_env(
     PyInstaller adjusts ``LD_LIBRARY_PATH`` so the bundled app prefers its own shared
     libraries. External programs such as Wine should not inherit that modified search
     path, or they may load incompatible Qt/OpenGL/Vulkan libraries from the bundle.
+    The same goes for every other path into the bundle, such as ``QT_PLUGIN_PATH``, and
+    for the bootloader state, which breaks a G3M started later by that program.
     """
 
     if system != "Linux":
@@ -96,6 +99,17 @@ def build_external_process_env(
         env["LD_LIBRARY_PATH"] = original_ld_library_path
     else:
         env.pop("LD_LIBRARY_PATH", None)
+    bundle_root = getattr(sys, "_MEIPASS", None)
+    if bundle_root:
+        for name, value in list(env.items()):
+            if name.startswith("_PYI_"):
+                del env[name]
+            elif bundle_root in value:
+                kept = [entry for entry in value.split(os.pathsep) if bundle_root not in entry]
+                if kept:
+                    env[name] = os.pathsep.join(kept)
+                else:
+                    del env[name]
     return env
 
 

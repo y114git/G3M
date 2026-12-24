@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QTextBrowser, QVBoxLayout
 from config.config import NETWORK_TIMEOUT_MEDIUM
 from services.localization_service import tr
 from ui.common.dialog_theme import DynamicDialog
+from ui.common.rich_html import open_links_externally
 from ui.utils.thread_lifetime import ManagedQThread
 from workers.changelog_worker import FetchChangelogWorker
 
@@ -28,7 +29,7 @@ class ChangelogDialog(DynamicDialog):
     def _init_ui(self):
         layout = QVBoxLayout(self)
         self.text_browser = QTextBrowser(self)
-        self.text_browser.setOpenExternalLinks(True)
+        open_links_externally(self.text_browser)
         self.text_browser.setMarkdown(f"<i>{tr('status.loading')}</i>")
         layout.addWidget(self.text_browser)
         self.close_button = QPushButton(tr("buttons.close"), self)

@@ -51,6 +51,7 @@ from ui.common.dialog_theme import (
     scale_stylesheet,
 )
 from ui.common.localized_label import LocalizedLabel
+from ui.common.rich_html import open_links_externally
 from ui.common.styling import (
     apply_scroll_area_chrome,
     build_button_style,
@@ -1084,7 +1085,7 @@ class ModDetailsOverlay(QWidget):
         right.addWidget(self.full_description_label)
         self.desc_text = QTextBrowser()
         self.desc_text.setMinimumHeight(400)
-        self.desc_text.setOpenExternalLinks(True)
+        open_links_externally(self.desc_text)
         self.desc_text.setLineWrapMode(QTextBrowser.LineWrapMode.WidgetWidth)
         self.desc_text.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
