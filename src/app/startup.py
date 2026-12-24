@@ -346,6 +346,8 @@ def setup_app():
         if _translator.load(qt_locale_file, path):
             app.installTranslator(_translator)
     app.setApplicationName(APP_DISPLAY_NAME)
+    # Wayland finds the window icon through the desktop entry with this name.
+    app.setDesktopFileName(URL_PROTOCOL_DESKTOP_FILENAME.removesuffix(".desktop"))
     from config.config import APP_VERSION
     app.setApplicationVersion(APP_VERSION)
     app.setOrganizationName(APP_ORGANIZATION_NAME)
