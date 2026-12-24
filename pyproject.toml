@@ -21,7 +21,7 @@ dependencies = [
     "python-dotenv==1.2.4",
     "rarfile==4.5",
     "requests==2.34.2",
-    "urllib3==2.8.0",
+    "urllib3==2.8.1",
 ]
 
 [project.optional-dependencies]
@@ -32,7 +32,7 @@ test = [
     "pytest-qt==4.5.0",
     "responses==0.26.3",
 ]
-dev = ["basedpyright==1.40.2", "ruff==0.17.7"]
+dev = ["basedpyright==1.40.3", "ruff==0.17.8"]
 
 [tool.setuptools]
 package-dir = { "" = "src" }
