@@ -17,7 +17,7 @@ dependencies = [
     "defusedxml==0.7.1",
     "playsound3==3.3.2",
     "psutil==7.2.2",
-    "py7zr==1.1.4",
+    "py7zr==1.1.5",
     "python-dotenv==1.2.4",
     "rarfile==4.5",
     "requests==2.34.2",
