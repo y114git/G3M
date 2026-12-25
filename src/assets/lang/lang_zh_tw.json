@@ -646,7 +646,10 @@
       "cancel_button": "取消",
       "dont_show_again": "不再顯示",
       "force_restore": "強制還原",
-      "keep_external_changes": "保留外部變更"
+      "keep_external_changes": "保留外部變更",
+      "recovery_conflict": "G3M 為模組變更的檔案之後又被變更，例如被遊戲更新或其他程式變更。\n\n強制還原：還原為套用模組之前的檔案，並捨棄之後的變更。\n保留外部變更：檔案保持現狀，並刪除 G3M 對它們的備份。\n\n已變更的檔案：",
+      "recovery_failed": "無法還原上一次模組工作階段的遊戲檔案。請關閉遊戲以及使用其檔案的其他程式，然後重試。\n\n選擇「檔案保持原樣」會在不還原的情況下繼續，因此模組可能會留在遊戲檔案中。備份保留在 {folder}。若要取回乾淨的檔案，請在商店中驗證遊戲檔案或重新安裝遊戲。\n\n原因：",
+      "leave_files": "檔案保持原樣"
     },
     "app_will_restart": "應用程式將重新啟動。",
     "are_you_sure": "您確定嗎？",

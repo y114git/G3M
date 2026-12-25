@@ -576,8 +576,10 @@ def _shortcut_merge_steps(
     return tuple(tuple(step) for step in raw_steps if len(step) > 1)
 
 
-def run_shortcut(shortcut_arg: str):
+def run_shortcut(shortcut_arg: str) -> bool:
     """Main entry point for headless shortcut execution.
+
+    Returns False when files from an earlier session need the user's decision in the G3M window.
 
     Config format:
       {
@@ -655,16 +657,26 @@ def run_shortcut(shortcut_arg: str):
         else None
     )
 
-    # Recover before the plugin hook, or the old journal would overwrite the saves the hook prepares.
-    if is_game_running():
-        logger.info("Skipping shortcut session recovery while a game is running")
-    else:
-        from services.mod_operation_executor import ModOperationJournal
+    from services.mod_operation_executor import ModOperationJournal, lock_session
 
-        if not _recover_shortcut_operation_session(
-            _shortcut_journal_root(), ModOperationJournal
-        ):
+    journal_root = _shortcut_journal_root()
+    session_lock = lock_session(journal_root)
+    needs_user = False
+    if session_lock is None:
+        logger.info("Another shortcut still uses the session")
+        if mod_ids:
+            logger.error("Close the game that the other shortcut started first")
             sys.exit(1)
+    # Recover before the plugin hook, or the old journal would overwrite the saves the hook prepares.
+    elif is_game_running():
+        logger.info("Skipping shortcut session recovery while a game is running")
+        needs_user = bool(mod_ids) and ModOperationJournal.needs_recovery(journal_root)
+    else:
+        needs_user = not _recover_shortcut_operation_session(journal_root, ModOperationJournal)
+    if session_lock is not None and (needs_user or not mod_ids):
+        session_lock.unlock()
+    if needs_user:
+        return False
 
     if not execute_shortcut_plugin_hook(
         runtime_service,
@@ -739,6 +751,7 @@ def run_shortcut(shortcut_arg: str):
         sys.exit(1)
 
     logger.info("=== Shortcut Runner finished ===")
+    return True
 
 
 def _restore_shortcut_state(

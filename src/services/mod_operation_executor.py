@@ -17,6 +17,8 @@ from contextlib import ExitStack, suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from PyQt6.QtCore import QLockFile
+
 from services.localization_service import tr
 from services.mod_usage import hold_mods
 from utils.mod.archive import (
@@ -75,6 +77,10 @@ class ModOperationCancelledError(ModOperationExecutionError):
 class ModRecoveryConflictError(ModOperationExecutionError):
     """A deployed path changed outside the active session."""
 
+    def __init__(self, message: str = "", paths: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.paths = paths
+
 
 @dataclass(slots=True)
 class JournalEntry:
@@ -84,6 +90,17 @@ class JournalEntry:
     deployed_hash: str | None = None
     preserve_external: bool = False
     controlled_paths: tuple[str, ...] = ()
+
+
+def lock_session(root: str | Path) -> QLockFile | None:
+    """Claim a session until the lock is released; None means another running G3M process uses it."""
+    journal_root = Path(root)
+    journal_root.parent.mkdir(parents=True, exist_ok=True)
+    lock = QLockFile(str(journal_root.with_name(f"{journal_root.name}.lock")))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(0) and lock.error() == QLockFile.LockError.LockFailedError:
+        return None
+    return lock
 
 
 class ModOperationJournal:
@@ -106,6 +123,25 @@ class ModOperationJournal:
         self._write_manifest("active")
 
     @classmethod
+    def needs_recovery(cls, root: str | Path) -> bool:
+        """Tell whether a session left files to restore; a damaged journal counts, its backups may be the only ones."""
+        if not (Path(root) / "manifest.json").is_file():
+            return False
+        try:
+            return cls.load(root).state not in {"restored", "retired"}
+        except ModOperationExecutionError:
+            return True
+
+    @staticmethod
+    def set_aside(root: str | Path) -> Path:
+        """Move a session that cannot be restored out of the way and keep its backups."""
+        journal_root = Path(root)
+        kept = journal_root.with_name(f"{journal_root.name}-kept-{time.time_ns()}")
+        os.replace(journal_root, kept)
+        logger.warning("Kept the backups of a session that was not restored in %s", kept)
+        return kept
+
+    @classmethod
     def load(cls, root: str | Path) -> ModOperationJournal:
         """Load an interrupted session without changing its manifest."""
         journal_root = Path(root)
@@ -116,7 +152,7 @@ class ModOperationJournal:
             raw_entries = payload["entries"]
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise ModOperationExecutionError(f"cannot load recovery journal: {error}") from error
-        if state not in {"active", "applied", "restored", "retired"} or not isinstance(raw_entries, list):
+        if state not in ("active", "applied", "restoring", "restored", "retired") or not isinstance(raw_entries, list):
             raise ModOperationExecutionError("recovery journal is invalid")
         instance = cls.__new__(cls)
         instance.root = journal_root
@@ -144,7 +180,7 @@ class ModOperationJournal:
             except (KeyError, TypeError) as error:
                 raise ModOperationExecutionError("recovery journal entry is invalid") from error
             if (
-                entry.kind not in {"file", "directory", "link", "missing"}
+                entry.kind not in ("file", "directory", "link", "missing")
                 or not isinstance(entry.path, str)
                 or not Path(entry.path).is_absolute()
                 or (entry.kind != "missing" and not _valid_backup_path(entry.backup))
@@ -220,6 +256,33 @@ class ModOperationJournal:
             raise ModOperationExecutionError("recovery journal was retired by the user")
         if not force:
             self.verify_deployed()
+        lost = [
+            entry.path
+            for entry in self.entries
+            if entry.kind != "missing" and not _path_exists(self.root / str(entry.backup))
+        ]
+        if lost:
+            raise ModOperationExecutionError(f"the backup is missing for: {', '.join(lost)}")
+        self._write_manifest("restoring")
+        try:
+            self._restore_entries(force)
+        except (OSError, ValueError, ModOperationExecutionError):
+            self._accept_partial_restore(force)
+            raise
+        self._write_manifest("restored")
+
+    def _accept_partial_restore(self, force: bool) -> None:
+        """Record what a failed restore changed, or the next try would take it for an outside change."""
+        try:
+            for entry in self.entries:
+                # a forced restore keeps the outside changes in these, so they must stay recognizable
+                if not (force and entry.preserve_external):
+                    entry.deployed_hash = _path_hash(Path(entry.path))
+            self._write_manifest("restoring")
+        except (OSError, ValueError):
+            logger.warning("Could not record a partly restored session", exc_info=True)
+
+    def _restore_entries(self, force: bool) -> None:
         for entry in reversed(self.entries):
             target = Path(entry.path)
             _assert_target_parents_safe(target)
@@ -238,36 +301,33 @@ class ModOperationJournal:
                     _remove_controlled_paths(target, entry.controlled_paths)
                 continue
             remove_path(target)
-            if entry.kind == "file":
+            if entry.kind in {"file", "directory"}:
                 backup = self.root / str(entry.backup)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(backup, target)
-            elif entry.kind == "directory":
-                backup = self.root / str(entry.backup)
-                shutil.copytree(backup, target, symlinks=True)
+                if entry.kind == "directory":
+                    shutil.copytree(backup, target, symlinks=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(backup, target)
             elif entry.kind == "link":
                 backup = self.root / str(entry.backup)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 _copy_link(backup, target)
-        self.state = "restored"
-        self._write_manifest("restored")
 
     def verify_deployed(self) -> None:
         """Fail when a deployed path differs from G3M's last known state."""
-        if self.state != "applied":
+        if self.state not in {"applied", "restoring"}:
             return
-        changed = [
-            entry.path
-            for entry in self.entries
-            if _path_hash(Path(entry.path)) != entry.deployed_hash
-        ]
+        changed = tuple(entry.path for entry in self.entries if _path_hash(Path(entry.path)) != entry.deployed_hash)
         if changed:
             raise ModRecoveryConflictError(
-                f"deployed paths changed outside G3M: {', '.join(changed)}"
+                f"deployed paths changed outside G3M: {', '.join(changed)}", changed
             )
 
     def retire(self) -> None:
         """Keep external changes and mark this recovery session as resolved."""
+        if self.state == "restoring":  # half restored, so only the backups are complete
+            self.set_aside(self.root)
+            return
         self._write_manifest("retired")
         remove_tree(self.backups, ignore_errors=True)
 

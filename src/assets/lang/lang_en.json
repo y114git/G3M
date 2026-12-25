@@ -646,7 +646,10 @@
       "cancel_button": "Cancel",
       "dont_show_again": "Do not show again",
       "force_restore": "Force restore",
-      "keep_external_changes": "Keep external changes"
+      "keep_external_changes": "Keep external changes",
+      "recovery_conflict": "Files that G3M changed for mods were changed again afterwards, for example by a game update or another program.\n\nForce restore puts back the files from before the mods and drops the later changes.\nKeep external changes leaves the files as they are now and deletes the G3M backup of them.\n\nChanged files:",
+      "recovery_failed": "G3M could not restore the game files from the previous mod session. Close the game and other programs that use its files, then try again.\n\nLeave files as they are continues without restoring, so mods may stay in the game files. The backup is kept in {folder}. To get clean files back, verify the game files in the store or reinstall the game.\n\nReason:",
+      "leave_files": "Leave files as they are"
     },
     "app_will_restart": "The application will be restarted.",
     "are_you_sure": "Are you sure?",

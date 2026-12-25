@@ -204,7 +204,28 @@ class FeedbackManager(QObject):
             return "continue"
         return "cancel"
 
-    def ask_operation_recovery_conflict(self, message: str, details: str = "") -> str:
+    def ask_operation_recovery_failure(self, details: str, backup_folder: str) -> str:
+        """Let the user retry the restore, leave the files as they are, or stop; closing the box stops."""
+        if not self._should_show_dialog():
+            return "cancel"
+        msg_box = QMessageBox(self.parent_widget)
+        msg_box.translator = self._tr
+        msg_box.setIcon(QMessageBox.Icon.Warning)
+        msg_box.set_localized_title("dialogs.patching_warning.title")
+        text = self._format_html(self._tr("dialogs.patching_warning.recovery_failed", folder=backup_folder))
+        msg_box.setTextFormat(Qt.TextFormat.RichText)
+        msg_box.setText(f"{text}<br><br>{self._format_html(details)}")
+        retry_button = msg_box.add_localized_button("data_root.retry", QMessageBox.ButtonRole.AcceptRole)
+        keep_button = msg_box.add_localized_button("dialogs.patching_warning.leave_files", QMessageBox.ButtonRole.DestructiveRole)
+        cancel_button = msg_box.add_localized_button("dialogs.patching_warning.cancel_button", QMessageBox.ButtonRole.RejectRole)
+        msg_box.setDefaultButton(retry_button)
+        msg_box.setEscapeButton(cancel_button)
+        msg_box.exec()
+        if msg_box.clickedButton() is retry_button:
+            return "retry"
+        return "keep" if msg_box.clickedButton() is keep_button else "cancel"
+
+    def ask_operation_recovery_conflict(self, details: str) -> str:
         """Let the user force the restore or keep external edits; closing the box keeps them."""
         if not self._should_show_dialog():
             return "keep"
@@ -212,11 +233,9 @@ class FeedbackManager(QObject):
         msg_box.translator = self._tr
         msg_box.setIcon(QMessageBox.Icon.Warning)
         msg_box.set_localized_title("dialogs.patching_warning.title")
-        text = self._format_html(message)
-        if details:
-            text = f"{text}<br><br>{self._format_html(details)}"
+        text = self._format_html(self._tr("dialogs.patching_warning.recovery_conflict"))
         msg_box.setTextFormat(Qt.TextFormat.RichText)
-        msg_box.setText(text)
+        msg_box.setText(f"{text}<br><br>{self._format_html(details)}")
         force_button = msg_box.add_localized_button("dialogs.patching_warning.force_restore", QMessageBox.ButtonRole.DestructiveRole)
         keep_button = msg_box.add_localized_button("dialogs.patching_warning.keep_external_changes", QMessageBox.ButtonRole.RejectRole)
         msg_box.setDefaultButton(keep_button)

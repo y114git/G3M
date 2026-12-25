@@ -698,7 +698,7 @@ def test_main_routes_shortcut_without_startup(monkeypatch):
 
     calls = []
     resolve_root = Mock(side_effect=lambda **_kwargs: calls.append("resolve"))
-    run_shortcut = Mock(side_effect=lambda *_args: calls.append("run"))
+    run_shortcut = Mock(side_effect=lambda *_args: calls.append("run") or True)
     monkeypatch.setitem(
         sys.modules,
         "bootstrap.user_data_bootstrap",
@@ -714,6 +714,25 @@ def test_main_routes_shortcut_without_startup(monkeypatch):
     resolve_root.assert_called_once_with(interactive=False)
     run_shortcut.assert_called_once_with("cfg")
     assert calls == ["resolve", "run"]
+
+
+def test_main_opens_g3m_when_a_shortcut_needs_a_recovery_decision(monkeypatch):
+    main_module = _load_main_module()
+    run_app = Mock(return_value=0)
+    monkeypatch.setitem(
+        sys.modules,
+        "bootstrap.user_data_bootstrap",
+        types.SimpleNamespace(resolve_user_data_root_with_migration=Mock()),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "services.game_runner",
+        types.SimpleNamespace(run_shortcut=Mock(return_value=False)),
+    )
+    monkeypatch.setitem(sys.modules, "app.startup", types.SimpleNamespace(run_app=run_app))
+
+    assert main_module.main(["main.py", "--shortcut", "cfg"]) == 0
+    run_app.assert_called_once_with([])
 
 
 def test_main_shortcut_reports_unavailable_data_root(monkeypatch, capsys):

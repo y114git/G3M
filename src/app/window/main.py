@@ -291,6 +291,11 @@ class AppWindow(QWidget):
         handle_one_click_install(self, url)
 
     def activate_from_single_instance(self) -> None:
+        self._show_from_single_instance()
+        # a shortcut that found files it cannot restore on its own opens this window
+        self.game_launcher.recover_previous_session()
+
+    def _show_from_single_instance(self) -> None:
         if self.isMinimized() or not self.isVisible():
             self._on_window_restore_requested()
             return

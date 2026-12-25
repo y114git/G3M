@@ -3,7 +3,6 @@
 import json
 import os
 import threading
-from typing import cast
 from unittest.mock import Mock, patch
 
 import pytest
@@ -975,61 +974,6 @@ class TestLaunchManager:
         else:
             launcher._execute_plugin_hook.assert_not_called()
 
-    def test_empty_profile_restores_pending_mod_before_launch(
-        self, app_state, feedback_service, tmp_path, qtbot
-    ):
-        from services.launch_service import GameLauncher
-
-        launcher = GameLauncher(app_state, feedback_service, Mock(mods_needing_newer_g3m=Mock(return_value=[])))
-        journal = Mock(state="applied")
-        launcher._operation_journal = journal
-        launcher._has_selected_mods = Mock(return_value=False)
-        launcher._get_current_game_path = Mock(return_value=str(tmp_path))
-        launcher._continue_after_patching = Mock()
-
-        launcher._launch_game_with_selections({})
-
-        qtbot.waitUntil(lambda: cast(Mock, launcher._continue_after_patching).called)
-        journal.restore.assert_called_once_with()
-        assert launcher._operation_journal is None
-        launcher._continue_after_patching.assert_called_once_with({}, True, False)
-
-    @pytest.mark.parametrize("choice", ["force", "keep"])
-    def test_pending_restore_conflict_is_resolved_before_launch(
-        self, app_state, feedback_service, tmp_path, qtbot, choice
-    ):
-        from services.launch_service import GameLauncher
-        from services.mod_operation_executor import ModRecoveryConflictError
-
-        feedback = Mock()
-        launcher = GameLauncher(app_state, feedback, Mock(mods_needing_newer_g3m=Mock(return_value=[])))
-        journal = Mock(state="applied")
-        journal.restore.side_effect = (
-            [ModRecoveryConflictError("external changes"), None]
-            if choice == "force"
-            else ModRecoveryConflictError("external changes")
-        )
-        launcher._operation_journal = journal
-        launcher._has_selected_mods = Mock(return_value=False)
-        launcher._get_current_game_path = Mock(return_value=str(tmp_path))
-        launcher._before_mod_apply_completed = True
-        launcher._continue_after_patching = Mock()
-        feedback.ask_operation_recovery_conflict.return_value = choice
-
-        launcher._launch_game_with_selections({})
-
-        qtbot.waitUntil(lambda: cast(Mock, launcher._continue_after_patching).called)
-        feedback.ask_operation_recovery_conflict.assert_called_once_with(
-            "external changes"
-        )
-        if choice == "force":
-            assert journal.restore.call_count == 2
-            journal.restore.assert_called_with(force=True)
-            journal.retire.assert_not_called()
-        else:
-            journal.retire.assert_called_once_with()
-        assert launcher._operation_journal is None
-
     def test_queued_cleanup_runs_after_journal_operation_finishes(
         self, app_state, feedback_service, qtbot
     ):
@@ -1078,25 +1022,6 @@ class TestLaunchManager:
         launcher._on_finalize_checkpoint_finished({}, False, True, [])
 
         launcher._complete_launch_after_journal_checkpoint.assert_not_called()
-
-    def test_pending_restore_failure_blocks_launch_and_keeps_recovery(
-        self, app_state, feedback_service, tmp_path, qtbot
-    ):
-        from services.launch_service import GameLauncher
-
-        launcher = GameLauncher(app_state, feedback_service, Mock())
-        journal = Mock(state="applied")
-        journal.restore.side_effect = OSError("restore failed")
-        launcher._operation_journal = journal
-        launcher._continue_after_patching = Mock()
-        launcher._handle_launch_failure = Mock()
-
-        launcher._launch_game_with_selections({})
-
-        qtbot.waitUntil(lambda: cast(Mock, launcher._handle_launch_failure).called)
-        assert launcher._operation_journal is journal
-        launcher._continue_after_patching.assert_not_called()
-        launcher._handle_launch_failure.assert_called_once_with("restore")
 
     def test_running_monitor_is_retained_until_native_thread_finishes(
         self, app_state, feedback_service, monkeypatch

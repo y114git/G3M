@@ -646,7 +646,10 @@
       "cancel_button": "取消",
       "dont_show_again": "不再显示",
       "force_restore": "强制还原",
-      "keep_external_changes": "保留外部更改"
+      "keep_external_changes": "保留外部更改",
+      "recovery_conflict": "G3M 为模组更改的文件之后又被更改，例如被游戏更新或其他程序更改。\n\n强制还原：恢复为应用模组之前的文件，并丢弃之后的更改。\n保留外部更改：文件保持现状，并删除 G3M 对它们的备份。\n\n已更改的文件：",
+      "recovery_failed": "无法恢复上一次模组会话的游戏文件。请关闭游戏以及使用其文件的其他程序，然后重试。\n\n选择“文件保持原样”会在不恢复的情况下继续，因此模组可能会留在游戏文件中。备份保留在 {folder}。要找回干净的文件，请在商店中验证游戏文件或重新安装游戏。\n\n原因：",
+      "leave_files": "文件保持原样"
     },
     "app_will_restart": "应用程序将重新启动。",
     "are_you_sure": "您确定吗？",

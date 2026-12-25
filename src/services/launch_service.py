@@ -8,6 +8,7 @@ import platform
 import shutil
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ from services.localization_service import tr
 from services.mod_operation_executor import (
     ModOperationJournal,
     ModRecoveryConflictError,
+    lock_session,
 )
 from services.mod_operation_support import (
     collect_profile_operation_inputs,
@@ -96,6 +98,7 @@ class GameLauncher(QObject):
         self._operation_journal_thread = None
         self._session_recovery_thread = None
         self._pending_recovery_roots: list[Path] = []
+        self._recovery_launch: Callable[[], None] | None = None
         self._cleanup_callbacks: list = []
         self._cleanup_pending = False
         self._dependency_resolution_thread = None
@@ -412,94 +415,27 @@ class GameLauncher(QObject):
             tr("status.launching_game"), self._launch_status_color()
         )
         if self._operation_journal is not None:
-            self.launch_transaction.transition(LaunchState.RECOVERING)
-            if self._operation_journal.state == "restored":
-                self._operation_journal = None
-                self.launch_transaction.transition(LaunchState.COMPLETED)
-                self.launch_transaction.begin()
-            elif self._run_journal_operation(
-                "restore",
-                lambda restored, errors, error: self._on_pending_restore_finished(
-                    selections, restored, errors, error
-                ),
-                journal=self._operation_journal,
-                include_error=True,
-            ):
+            if self._operation_journal_thread is not None:
+                self._fail_pending_restore()
                 return
-            else:
-                self.launch_transaction.fail("pending-restore")
-                self.status_changed.emit(
-                    tr("errors.pending_session_restore_failed"),
-                    UI_COLORS["status_error"],
-                )
-                self._handle_launch_failure("restore")
-                return
+            self._operation_journal = None  # the recovery below reads it from disk
+        if self.recover_previous_session(
+            lambda: self._continue_launch_with_selections(selections)
+        ):
+            return
         self._continue_launch_with_selections(selections)
 
-    def _on_pending_restore_finished(
-        self,
-        selections: dict[str, Any],
-        restored: bool,
-        errors: list[str],
-        error: Exception | None,
-    ) -> None:
-        if isinstance(error, ModRecoveryConflictError):
-            self._resolve_pending_restore_conflict(selections, error)
-            return
-        if not restored:
-            self.launch_transaction.fail("pending-restore")
-            self.status_changed.emit(
-                tr("errors.pending_session_restore_failed"), UI_COLORS["status_error"]
-            )
-            self._handle_launch_failure("restore")
-            return
-        self._operation_journal = None
-        self.launch_transaction.transition(LaunchState.COMPLETED)
-        self.launch_transaction.begin()
-        self._continue_launch_with_selections(selections)
+    def _fail_pending_restore(self, message_key: str = "errors.pending_session_restore_failed") -> None:
+        self.launch_transaction.fail("pending-restore")
+        self.status_changed.emit(tr(message_key), UI_COLORS["status_error"])
+        self._handle_launch_failure("restore")
 
     def _ask_recovery_conflict(self, error: ModRecoveryConflictError) -> str:
         """Ask whether to force the restore; any other answer leaves the game files as they are."""
         logger.info("Game files changed since G3M applied mods, asking how to proceed: %s", error)
         resolve = getattr(self.feedback_service, "ask_operation_recovery_conflict", None)
-        return "force" if callable(resolve) and resolve(str(error)) == "force" else "keep"
-
-    def _resolve_pending_restore_conflict(
-        self, selections: dict[str, Any], error: ModRecoveryConflictError
-    ) -> None:
-        journal = self._operation_journal
-        choice = self._ask_recovery_conflict(error)
-        if (
-            choice == "force"
-            and journal is not None
-            and self._run_journal_operation(
-                "restore",
-                lambda restored, errors, retry_error: self._on_pending_restore_finished(
-                    selections, restored, errors, retry_error
-                ),
-                journal=journal,
-                force=True,
-                include_error=True,
-            )
-        ):
-            return
-        if (
-            journal is not None
-            and self._run_journal_operation(
-                "retire",
-                lambda retired, errors, retire_error: self._on_pending_restore_finished(
-                    selections, retired, errors, retire_error
-                ),
-                journal=journal,
-                include_error=True,
-            )
-        ):
-            return
-        self.launch_transaction.fail("pending-restore")
-        self.status_changed.emit(
-            tr("errors.pending_session_restore_failed"), UI_COLORS["status_error"]
-        )
-        self._handle_launch_failure("restore")
+        details = join_limited((Path(path).as_posix() for path in error.paths), "\n") or str(error)
+        return "force" if callable(resolve) and resolve(details) == "force" else "keep"
 
     def _continue_launch_with_selections(self, selections: dict[str, Any]) -> None:
         if not self._confirm_newer_mod_configs():
@@ -2462,27 +2398,55 @@ class GameLauncher(QObject):
         for callback in callbacks:
             callback()
 
-    def recover_previous_session(self):
-        """Restore the one durable operation journal left by an interrupted launch."""
-        if self.is_recovering_session:
-            return
+    def recover_previous_session(self, launch: Callable[[], None] | None = None) -> bool:
+        """Restore the files an interrupted launch left behind, then continue with `launch`.
+
+        Returns False when there is nothing to restore now.
+        """
+        if self.is_recovering_session or (launch is None and self.has_active_session):
+            return False
+        shortcut_root = self._shortcut_session_root()
         roots = [
             root
-            for root in (
-                self._operation_session_root(),
-                self._shortcut_session_root(),
-            )
-            if (root / "manifest.json").is_file()
+            for root in (self._operation_session_root(), shortcut_root)
+            if ModOperationJournal.needs_recovery(root)
         ]
+        if shortcut_root in roots and lock_session(shortcut_root) is None:
+            logger.info("The shortcut that owns the session is still running and restores its files itself")
+            roots.remove(shortcut_root)
+            if launch and not is_game_running():
+                # it is patching or restoring right now, maybe the same game
+                self._fail_pending_restore("errors.game_running")
+                return True
         if not roots:
-            return
-        if is_game_running():
+            return False
+        if launch is None and is_game_running():
             logger.info("Skipping previous session recovery while a game is running")
-            return
+            return False
+        self._operation_journal = None  # the recovery reads it from disk
+        self._recovery_launch = launch
         self._pending_recovery_roots = roots[1:]
         self.launch_transaction = LaunchTransaction()
         self.launch_transaction.transition(LaunchState.RECOVERING)
-        self._start_session_recovery(roots[0], "recover")
+        self._recover_session(roots[0])
+        return True
+
+    @property
+    def has_active_session(self) -> bool:
+        """Tell whether this window is launching, running or restoring a game."""
+        return self._operation_journal_thread is not None or self.launch_transaction.state not in {
+            LaunchState.IDLE,
+            LaunchState.COMPLETED,
+            LaunchState.CANCELLED,
+            LaunchState.FAILED,
+        }
+
+    def _recover_session(self, journal_root: Path, *, force: bool = False) -> None:
+        if is_game_running():
+            # the running game may be the one that this session changed
+            self._ask_recovery_failure(journal_root, [tr("errors.game_running")], force=force)
+            return
+        self._start_session_recovery(journal_root, "restore" if force else "recover", force=force)
 
     @property
     def is_recovering_session(self) -> bool:
@@ -2517,25 +2481,55 @@ class GameLauncher(QObject):
         recovered: bool,
         errors: list[str],
     ) -> None:
+        if getattr(self.parent(), "_close_cleanup_started", False) is True:
+            return  # the next start continues with what is left
         if recovered and self._pending_recovery_roots:
-            self._start_session_recovery(self._pending_recovery_roots.pop(0), "recover")
+            self._recover_session(self._pending_recovery_roots.pop(0))
             return
         if recovered:
+            launch, self._recovery_launch = self._recovery_launch, None
             self.launch_transaction.transition(LaunchState.COMPLETED)
-            self._safe_feedback_status(
-                tr("status.files_restored"), UI_COLORS["status_success"]
-            )
+            if launch:
+                self.launch_transaction.begin()
+                launch()
+                return
+            if thread.action in {"retire", "set_aside"}:
+                self._safe_feedback_status(
+                    tr("status.restore_skipped_external_changes"), UI_COLORS["status_warning"]
+                )
+            else:
+                self._safe_feedback_status(
+                    tr("status.files_restored"), UI_COLORS["status_success"]
+                )
             self._finish_session_recovery()
             return
         if isinstance(thread.error, ModRecoveryConflictError):
             if self._ask_recovery_conflict(thread.error) == "force":
-                self._start_session_recovery(journal_root, "restore", force=True)
+                self._recover_session(journal_root, force=True)
             else:
                 self._start_session_recovery(journal_root, "retire")
             return
-        self._pending_recovery_roots = []
-        self.launch_transaction.fail("operation-recovery")
+        self._ask_recovery_failure(journal_root, errors, force=thread.force)
+
+    def _ask_recovery_failure(self, journal_root: Path, errors: list[str], *, force: bool) -> None:
         logger.error("operation session recovery failed: %s", "; ".join(errors))
+        # the dialog reads a backslash before an n as a line break
+        details = join_limited(errors, "\n").replace("\\\\", "/").replace("\\", "/")
+        choice = self.feedback_service.ask_operation_recovery_failure(
+            details, journal_root.parent.as_posix()
+        )
+        if choice == "retry":
+            self._recover_session(journal_root, force=force)
+            return
+        if choice == "keep":
+            self._start_session_recovery(journal_root, "set_aside")
+            return
+        launch, self._recovery_launch = self._recovery_launch, None
+        self._pending_recovery_roots = []
+        if launch:
+            self._fail_pending_restore()
+            return
+        self.launch_transaction.fail("operation-recovery")
         self._safe_feedback_status(
             tr("errors.files_restore_error", error=join_limited(errors, "; ")),
             UI_COLORS["status_error"],

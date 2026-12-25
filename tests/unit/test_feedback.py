@@ -207,3 +207,37 @@ def test_long_patching_warning_keeps_actions_on_screen(monkeypatch, qapp, qtbot,
     assert not errors, errors
     assert result == action
     assert not disabled
+
+
+@pytest.mark.parametrize(
+    ("method", "arguments", "button", "answer"),
+    [
+        ("ask_operation_recovery_failure", ("locked", "C:/G3M"), "data_root.retry", "retry"),
+        ("ask_operation_recovery_failure", ("locked", "C:/G3M"), "dialogs.patching_warning.leave_files", "keep"),
+        ("ask_operation_recovery_failure", ("locked", "C:/G3M"), None, "cancel"),
+        ("ask_operation_recovery_conflict", ("C:/game/data.win",), "dialogs.patching_warning.force_restore", "force"),
+        ("ask_operation_recovery_conflict", ("C:/game/data.win",), None, "keep"),
+    ],
+)
+def test_recovery_dialogs_answer_with_the_pressed_button(qapp, qtbot, method, arguments, button, answer):
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QMessageBox, QPushButton
+
+    from services.localization_service import tr
+    from ui.common.feedback import FeedbackManager
+
+    manager = FeedbackManager(None)
+    manager._should_show_dialog = lambda: True
+    shown = []
+
+    def press():
+        box = next(widget for widget in qapp.topLevelWidgets() if isinstance(widget, QMessageBox) and widget.isVisible())
+        shown.append(box.text())
+        if button is None:
+            box.reject()
+        else:
+            next(item for item in box.findChildren(QPushButton) if item.text() == tr(button)).click()
+
+    QTimer.singleShot(200, press)
+    assert getattr(manager, method)(*arguments) == answer
+    assert all(argument in shown[0] for argument in arguments)

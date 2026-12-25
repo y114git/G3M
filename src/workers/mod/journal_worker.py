@@ -7,7 +7,9 @@ from pathlib import Path
 from PyQt6.QtCore import pyqtSignal
 
 from services.mod_operation_executor import (
+    ModOperationExecutionError,
     ModOperationJournal,
+    lock_session,
     remove_path,
     remove_tree,
 )
@@ -42,11 +44,19 @@ class ModOperationJournalThread(ManagedQThread):
     def run(self) -> None:
         journal_restored = False
         errors: list[str] = []
+        session_lock = None
         try:
+            if self.journal_root is not None:
+                session_lock = lock_session(self.journal_root)
+                if session_lock is None:
+                    raise ModOperationExecutionError("another running G3M process uses this session")
             journal = self.journal
-            if journal is None and self.journal_root is not None:
+            if journal is None and self.journal_root is not None and self.action != "set_aside":
                 journal = ModOperationJournal.load(self.journal_root)
-            if journal is not None:
+            if self.action == "set_aside" and self.journal_root is not None:
+                ModOperationJournal.set_aside(self.journal_root)
+                journal_restored = True
+            elif journal is not None:
                 if self.action == "checkpoint":
                     journal.checkpoint()
                     journal_restored = True
@@ -78,6 +88,9 @@ class ModOperationJournalThread(ManagedQThread):
         except Exception as error:
             self.error = error
             errors.append(str(error))
+        finally:
+            if session_lock is not None:
+                session_lock.unlock()
         if journal_restored and self.action in {"restore", "retire"}:
             for folder in self.cleanup_info.get("mus_folders", []):
                 try:

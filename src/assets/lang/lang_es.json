@@ -646,7 +646,10 @@
       "cancel_button": "Cancelar",
       "dont_show_again": "No volver a mostrar",
       "force_restore": "Forzar restauración",
-      "keep_external_changes": "Conservar cambios externos"
+      "keep_external_changes": "Conservar cambios externos",
+      "recovery_conflict": "Los archivos que G3M cambió para los mods se modificaron de nuevo después, por ejemplo por una actualización del juego u otro programa.\n\nForzar restauración devuelve los archivos anteriores a los mods y descarta los cambios posteriores.\nConservar cambios externos deja los archivos como están ahora y elimina su copia de seguridad de G3M.\n\nArchivos modificados:",
+      "recovery_failed": "G3M no pudo restaurar los archivos del juego de la sesión de mods anterior. Cierra el juego y los demás programas que usen sus archivos e inténtalo de nuevo.\n\nDejar los archivos como están continúa sin restaurar, así que los mods pueden quedarse en los archivos del juego. La copia de seguridad se conserva en {folder}. Para recuperar los archivos limpios, verifica los archivos del juego en la tienda o reinstálalo.\n\nMotivo:",
+      "leave_files": "Dejar los archivos como están"
     },
     "app_will_restart": "La aplicación se reiniciará.",
     "are_you_sure": "¿Estás seguro?",

@@ -15,7 +15,8 @@ def _add_frozen_src_to_path() -> None:
             sys.path.insert(0, frozen_src)
 
 
-def _run_shortcut(argv: list[str]) -> int:
+def _run_shortcut(argv: list[str]) -> int | None:
+    """Return the exit code, or None when G3M must open to ask about files of an earlier session."""
     idx = argv.index("--shortcut")
     if idx + 1 >= len(argv):
         sys.stderr.write("Error: --shortcut requires a config argument\n")
@@ -31,8 +32,7 @@ def _run_shortcut(argv: list[str]) -> int:
         return 1
     from services.game_runner import run_shortcut
 
-    run_shortcut(argv[idx + 1])
-    return 0
+    return 0 if run_shortcut(argv[idx + 1]) else None
 
 
 def _prepare_process_runtime() -> None:
@@ -44,7 +44,10 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
     _prepare_process_runtime()
     if "--shortcut" in argv:
-        return _run_shortcut(argv)
+        exit_code = _run_shortcut(argv)
+        if exit_code is not None:
+            return exit_code
+        argv = argv[:1]
     from app.startup import run_app
     from utils.path_utils import cleanup_old_updater_files
 
