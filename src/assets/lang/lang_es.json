@@ -1617,7 +1617,7 @@
     "messages": {
       "xdelta_apply_failed": {
         "title": "Falló el parche XDELTA",
-        "body": "El parche XDELTA no se pudo aplicar. Normalmente significa que la versión del juego o el archivo DATA no coincide con el que usó el autor del mod. Verifica los archivos del juego o usa la versión requerida."
+        "body": "No se pudo aplicar el parche XDELTA."
       },
       "g3mpatch_apply_failed": {
         "title": "Falló la aplicación de G3MPatch",
@@ -1722,6 +1722,7 @@
             "wrong_base": "El parche no encaja con este archivo del juego. Se hizo para otra versión del juego, otro mod ya cambió el archivo o el archivo del parche está dañado. Usa la versión correcta del juego, junta en un paso los mods que parchean el mismo archivo o descarga el mod de nuevo.",
             "patch_invalid": "El archivo del parche está dañado o G3M no puede leerlo. Descarga el mod de nuevo. Si sigue fallando, pregunta al autor del mod.",
             "missing_file": "No se encontró un archivo que el parche necesita. Revisa la carpeta del juego en Ajustes y reinstala el mod.",
+            "file_open": "xdelta no pudo abrir un archivo. Comprueba la ruta en Ventanas > Visor de registros y asegúrate de tener acceso al archivo.",
             "tool_missing": "Falta G3MTool, así que no se pueden aplicar parches. Reinstala G3M o indica la ruta de G3MTool en Ajustes.",
             "timeout": "El parche tardó demasiado y se detuvo. Cierra otros programas e inténtalo de nuevo. Los archivos muy grandes pueden necesitar más tiempo.",
             "no_memory": "El equipo se quedó sin memoria. Cierra otros programas e inténtalo de nuevo, o usa menos mods a la vez.",

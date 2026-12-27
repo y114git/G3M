@@ -1625,7 +1625,7 @@
     "messages": {
       "xdelta_apply_failed": {
         "title": "XDELTA patch failed",
-        "body": "The XDELTA patch did not apply. This usually means the game version or DATA file does not match what the mod author used. Verify game files or use the required version."
+        "body": "The XDELTA patch could not be applied."
       },
       "g3mpatch_apply_failed": {
         "title": "G3MPatch apply failed",
@@ -1730,6 +1730,7 @@
             "wrong_base": "The patch does not fit this game file. It was made for another game version, another mod already changed the file, or the patch file is damaged. Use the matching game version, put mods that patch the same file into one step, or download the mod again.",
             "patch_invalid": "The patch file is damaged or is not a patch G3M can read. Download the mod again. If it still fails, ask the mod author.",
             "missing_file": "A file the patch needs was not found. Check the game folder in Settings and reinstall the mod.",
+            "file_open": "xdelta could not open a file. Check the path in Windows > Log Viewer and make sure you have access to it.",
             "tool_missing": "G3MTool is missing, so patches cannot be applied. Reinstall G3M or set the G3MTool path in Settings.",
             "timeout": "The patch took too long and was stopped. Close other programs and try again. Very large files can need more time.",
             "no_memory": "The computer ran out of memory. Close other programs and try again, or use fewer mods at once.",

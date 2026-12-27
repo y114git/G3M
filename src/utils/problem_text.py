@@ -21,6 +21,7 @@ _TOOL_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         "access_denied",
         re.compile(r"access to the path|permission denied|being used by another process|access is denied", re.I),
     ),
+    ("file_open", re.compile(r"xdelta3?: file open failed: (?:read|write):(?!.*no such file)", re.I)),
     (
         "unsupported_format",
         re.compile(r"unsupported patch input|unsupported file combination|root chunk|too short to hold a form", re.I),
