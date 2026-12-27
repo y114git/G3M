@@ -30,6 +30,7 @@ jobs:
   test:
     name: Tests (${{ matrix.label }})
     runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
