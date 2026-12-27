@@ -63,10 +63,18 @@ def limit_dialog_text(
             break
         shown.append(line)
         used += len(line) + 1
-    if not shown and lines:
-        shown.append(lines[0][:budget])
-    marker = tr("ui.more_in_log", count=max(len(lines) - len(shown), 1))
-    return "\n".join([*shown, marker])
+    if shown and len(lines) >= max_lines:
+        marker = tr("ui.more_in_log", count=len(lines) - len(shown))
+        return "\n".join([*shown, marker])
+
+    marker = tr("ui.details_in_log")
+    # Keep the start of a long diagnostic even when it follows a short heading.
+    prefix = (lines[0] if len(lines) >= max_lines else text)[: max_chars - len(marker) - 2]
+    if not text[len(prefix) : len(prefix) + 1].isspace():
+        boundary = max(prefix.rfind(" "), prefix.rfind("\n"))
+        if boundary > 0 and len(prefix) - boundary <= 80:
+            prefix = prefix[:boundary]
+    return f"{prefix.rstrip()}…\n{marker}"
 
 
 def join_limited(items: Iterable[str], separator: str = ", ", max_items: int = LIST_MAX_ITEMS) -> str:

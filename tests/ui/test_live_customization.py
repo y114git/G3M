@@ -11,8 +11,8 @@ from PyQt6.QtGui import QColor, QPalette, QPixmap, QTextCursor
 from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
+    QPlainTextEdit,
     QPushButton,
-    QScrollArea,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
@@ -288,11 +288,9 @@ def test_open_warning_retranslates_body_and_preserves_external_details(qapp, lan
             assert localization_service.load_language("ru")
             dialog.relocalize_ui()
             assert dialog.windowTitle() == tr(definition.title_key)
-            scroll = dialog.findChild(QScrollArea)
-            assert scroll is not None
-            label = scroll.widget()
-            assert isinstance(label, QLabel)
-            assert label.text() == manager._format_html(tr(definition.body_key)) + "<br><br>&lt;details&gt;"
+            view = dialog.findChild(QPlainTextEdit)
+            assert view is not None
+            assert view.toPlainText() == tr(definition.body_key) + "\n\n<details>"
             button = next(button for button in dialog.findChildren(QPushButton) if button.text() == tr("dialogs.patching_warning.continue_button"))
             button.click()
         except BaseException as error:

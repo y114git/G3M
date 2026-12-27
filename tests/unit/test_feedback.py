@@ -159,11 +159,107 @@ def test_feedback_manager_scoped_translator_localizes_titles_and_messages(
     assert "Delete permanently?" in box.text
 
 
+def test_warning_keeps_windows_paths_and_the_complete_tool_error(monkeypatch, qapp):
+    from ui.common.feedback import FeedbackManager
+
+    manager = FeedbackManager()
+    path = r"C:\new profile\mods\nowy\rozdzial 1.xdelta"
+    details = f"xdelta3: file open failed: read: {path}: " + "path " * 44 + "\nxdelta exited with code 1"
+    messages = []
+    monkeypatch.setattr(manager, "_exec_patching_warning_dialog", lambda _title, body, *_args, **_kwargs: (messages.append(body) or "cancel", False))
+    manager.ask_patching_warning("Patch failed", details)
+    assert messages == ["Patch failed\n\n" + details]
+
+
+def test_scrollable_warning_keeps_the_whole_body(monkeypatch, qapp):
+    from ui.common.feedback import FeedbackManager
+
+    manager = FeedbackManager()
+    text = "\n".join(f"Warning {i}" for i in range(60))
+    messages = []
+    monkeypatch.setattr(manager, "_exec_patching_warning_dialog", lambda _title, body, *_args, **_kwargs: (messages.append(body) or "cancel", False))
+    manager.ask_patching_warning(text)
+    assert messages == [text]
+
+
+def test_long_path_wraps_without_changing_the_copied_text(qapp, qtbot):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QTextEdit
+
+    from ui.common.feedback import FeedbackManager, QMessageBox
+
+    path = "C:\\" + "newpath\\" * 32 + "rozdzial 1.xdelta"
+    box = QMessageBox()
+    qtbot.addWidget(box)
+    box.setStyleSheet("QLabel { font-size: 18px; }")
+    box.setTextFormat(Qt.TextFormat.RichText)
+    box.setText(FeedbackManager._format_html("Patch failed", path))
+    box.show()
+    qapp.processEvents()
+    view = box.findChild(QTextEdit)
+    assert view.isVisible() and view.isReadOnly()
+    assert view.toPlainText().endswith(path)
+    for bar in (view.horizontalScrollBar(), view.verticalScrollBar()):
+        assert bar is not None and bar.maximum() == 0
+
+
+def test_a_themed_long_message_shows_its_last_line_and_follows_a_new_text(qapp, qtbot, monkeypatch):
+    from PyQt6.QtCore import QRect, Qt
+    from PyQt6.QtWidgets import QTextEdit
+
+    from services.localization_service import tr
+    from ui.common.feedback import FeedbackManager, QMessageBox
+
+    screen = SimpleNamespace(availableGeometry=lambda: QRect(0, 0, 800, 600))
+    monkeypatch.setattr(QMessageBox, "screen", lambda self: screen)
+    box = QMessageBox()
+    qtbot.addWidget(box)
+    box.setStyleSheet("QLabel { font-size: 12px; } QTextEdit { border: 2px solid red; padding: 8px; min-height: 100px; font-size: 18px; }")
+    box.setTextFormat(Qt.TextFormat.RichText)
+    box.setText(FeedbackManager._format_html("Patch failed", "\n".join(f"line {i}" for i in range(500))))
+    box.show()
+    qapp.processEvents()
+    view = box.findChild(QTextEdit)
+    bar = view.verticalScrollBar()
+    assert bar is not None and bar.maximum() == 0
+    assert view.toPlainText().endswith("…\n" + tr("ui.details_in_log"))
+    box.setText(FeedbackManager._format_html("Second <text> & more"))
+    qapp.processEvents()
+    assert view.toPlainText() == "Second <text> & more"
+    assert view.height() < 100
+
+
+@pytest.mark.parametrize("details", ["word " * 280, "漢" * 1400, "x" * 3000])
+def test_wrapped_error_fits_small_screen_and_shows_where_to_read_the_rest(qapp, monkeypatch, details):
+    from PyQt6.QtCore import QRect, QTimer
+
+    from services.localization_service import tr
+    from ui.common.feedback import FeedbackManager, QMessageBox
+
+    screen = SimpleNamespace(availableGeometry=lambda: QRect(0, 0, 800, 600))
+    monkeypatch.setattr(QMessageBox, "screen", lambda self: screen)
+    parent = QMessageBox()
+    parent.setStyleSheet("QLabel { font-size: 18px; }")
+    shown = []
+
+    def inspect():
+        box = qapp.activeModalWidget()
+        shown.append((box.height(), html.unescape(box.text())))
+        box.reject()
+
+    QTimer.singleShot(0, inspect)
+    FeedbackManager(parent).show_message("error", "errors.mod_patching_failed", details)
+    (height, text), = shown
+    assert height < 600
+    assert details[:100] in text
+    assert text.endswith(tr("ui.details_in_log"))
+
+
 @pytest.mark.parametrize("action", ["continue", "cancel", "report"])
 def test_long_patching_warning_keeps_actions_on_screen(monkeypatch, qapp, qtbot, action):
     from PyQt6.QtCore import QRect, QTimer
     from PyQt6.QtGui import QScreen
-    from PyQt6.QtWidgets import QMessageBox, QPushButton, QScrollArea
+    from PyQt6.QtWidgets import QMessageBox, QPlainTextEdit, QPushButton
 
     from services.localization_service import tr
     from ui.common import feedback as module
@@ -185,9 +281,10 @@ def test_long_patching_warning_keeps_actions_on_screen(monkeypatch, qapp, qtbot,
             qtbot.addWidget(dialog)
             assert dialog.height() <= 520
             assert dialog.width() <= 760
-            scroll = dialog.findChild(QScrollArea)
+            scroll = dialog.findChild(QPlainTextEdit)
             assert scroll.verticalScrollBar().maximum() > 0
-            assert "line 999" in scroll.widget().text()
+            assert "line 999" in scroll.toPlainText()
+            assert scroll.horizontalScrollBar().maximum() == 0
             for button in dialog.findChildren(QPushButton):
                 assert dialog.rect().contains(button.rect().translated(button.mapTo(dialog, button.rect().topLeft())))
             key = {"continue": "dialogs.patching_warning.continue_button", "cancel": "dialogs.patching_warning.cancel_button", "report": "dialogs.conflicts.open_report"}[action]
@@ -201,7 +298,7 @@ def test_long_patching_warning_keeps_actions_on_screen(monkeypatch, qapp, qtbot,
     QTimer.singleShot(0, interact)
     manager = module.FeedbackManager()
     result, disabled = manager._exec_patching_warning_dialog(
-        "Warning", "<br>".join(f"Report line {index}" for index in range(1000)),
+        "Warning", "x" * 3000 + "\n".join(f"Report line {index}" for index in range(1000)),
         QMessageBox.Icon.Warning, True, True,
     )
     assert not errors, errors

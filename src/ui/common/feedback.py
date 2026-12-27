@@ -4,19 +4,19 @@ import html
 import json
 import logging
 from dataclasses import replace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, cast, override
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
-from PyQt6.QtGui import QFontMetrics, QGuiApplication, QScreen
+from PyQt6.QtGui import QScreen, QTextDocument
 from PyQt6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
     QLabel,
+    QPlainTextEdit,
     QPushButton,
-    QScrollArea,
     QStyle,
+    QTextEdit,
     QVBoxLayout,
-    QWidget,
 )
 
 from services.localization_service import tr
@@ -27,10 +27,8 @@ from services.warning_service import (
     normalize_warning_preferences,
 )
 from ui.common.dialog_theme import DynamicDialog as QDialog
-from ui.common.dialog_theme import DynamicMessageBox as QMessageBox
+from ui.common.dialog_theme import DynamicMessageBox
 from utils.process_utils import (
-    DIALOG_MAX_CHARS,
-    DIALOG_MAX_LINES,
     SCROLL_DIALOG_MAX_CHARS,
     SCROLL_DIALOG_MAX_LINES,
     limit_dialog_text,
@@ -40,6 +38,86 @@ if TYPE_CHECKING:
     from models.app_state import AppState
 
 logger = logging.getLogger(__name__)
+
+
+def _html(text: str) -> str:
+    return html.escape(text, quote=False).replace("\n", "<br>")
+
+
+class QMessageBox(DynamicMessageBox):
+    """Fit plain diagnostics after Qt has applied the theme and wrapped the text."""
+
+    _view: QTextEdit | None = None
+    _view_height = 0
+
+    @override
+    def setText(self, a0: str | None) -> None:
+        super().setText(a0)
+        if self._view is not None:
+            self._fill_view(self._view)
+
+    @override
+    def showEvent(self, a0) -> None:
+        super().showEvent(a0)
+        screen = self.screen()
+        label = self.findChild(QLabel, "qt_msgbox_label")
+        layout = self.layout()
+        if screen is None or label is None or layout is None or label.isHidden():
+            return
+        available = screen.availableGeometry()
+        height = available.height() - 80 - (self.height() - label.height())
+        width = available.width() - 40 - (self.width() - label.width())
+        if label.height() <= height and label.minimumSizeHint().width() <= label.width() <= width:
+            return
+        if "<" in self.text().replace("<br>", ""):  # The update prompt supplies its own rich text.
+            return
+        # A label can clip an unbroken path. Wrap it without inserting characters into copied text.
+        view = QTextEdit(self)
+        font = label.font()
+        size = f"{font.pixelSize()}px" if font.pixelSize() > 0 else f"{font.pointSizeF()}pt"
+        # The theme gives text fields a border, a minimum height and a larger font.
+        view.setStyleSheet(
+            "QTextEdit { border: none; padding: 0; margin: 0; background: transparent; min-height: 0; "
+            f"font-size: {size}; }}"
+        )
+        view.setReadOnly(True)
+        # The text is cut to fit, and a bar shown before the final size would take room from it.
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        view.setFixedWidth(min(760, width))
+        layout.replaceWidget(label, view)
+        label.hide()
+        view.show()
+        self._view, self._view_height = view, height
+        self._fill_view(view)
+
+    def _fill_view(self, view: QTextEdit) -> None:
+        text = html.unescape(self.text().replace("<br>", "\n"))
+        document = cast(QTextDocument, view.document())
+        document.setTextWidth(view.width())
+        view.setPlainText(text)
+        if document.size().height() > self._view_height:
+            text = self._fit_text(document, text, self._view_height)
+            super().setText(_html(text))
+            view.setPlainText(text)
+        view.setFixedHeight(min(self._view_height, int(document.size().height()) + 2))
+        layout = self.layout()
+        if layout is not None:
+            self.setFixedSize(layout.sizeHint())
+
+    @staticmethod
+    def _fit_text(document: QTextDocument, text: str, height: int) -> str:
+        suffix = "…\n" + tr("ui.details_in_log")
+        low, high = 0, len(text) - len(suffix)
+        while high - low > 1:
+            mid = (low + high) // 2
+            document.setPlainText(text[:mid].rstrip() + suffix)
+            if document.size().height() <= height:
+                low = mid
+            else:
+                high = mid
+        # No line limit: a long list was counted before, and a second count would be too low.
+        return limit_dialog_text(text, len(text), low + len(suffix))
 
 
 def safe_show_message(feedback_service, level: str, title: str, message: str) -> None:
@@ -65,23 +143,17 @@ class FeedbackManager(QObject):
             return not self.app_state.game_is_running
         return True
 
-    def _text_limits(self) -> tuple[int, int]:
-        """Lines and characters a plain message box can show without outgrowing its screen."""
-        parent = self.parent_widget
-        screen = parent.screen() if isinstance(parent, QWidget) else QGuiApplication.primaryScreen()
-        if screen is None:
-            return DIALOG_MAX_LINES, DIALOG_MAX_CHARS
-        # Two screen rows per line leave room for wrapping, the title and the buttons.
-        row = QFontMetrics(QGuiApplication.font()).lineSpacing()
-        lines = max(DIALOG_MAX_LINES, (screen.availableGeometry().height() - 260) // (row * 2))
-        return lines, max(DIALOG_MAX_CHARS, lines * 100)
+    @staticmethod
+    def _format_html(message: str, details: str = "") -> str:
+        text = f"{message}\n\n{details}" if details else message
+        return _html(limit_dialog_text(text, SCROLL_DIALOG_MAX_LINES, SCROLL_DIALOG_MAX_CHARS))
 
-    def _format_html(self, text: str, max_lines: int = 0, max_chars: int = 0) -> str:
-        default_lines, default_chars = self._text_limits()
-        text = limit_dialog_text(
-            text.replace("\\n", "\n"), max_lines or default_lines, max_chars or default_chars
-        )
-        return html.escape(text, quote=False).replace("\n", "<br>")
+    @staticmethod
+    def _warning_text(message: str, details: str) -> str:
+        body = limit_dialog_text(message, SCROLL_DIALOG_MAX_LINES, SCROLL_DIALOG_MAX_CHARS)
+        if not details:
+            return body
+        return body + "\n\n" + limit_dialog_text(details, SCROLL_DIALOG_MAX_LINES, SCROLL_DIALOG_MAX_CHARS)
 
     def show_message(
         self, message_type: str, message_key: str, details: str = "", **kwargs
@@ -103,7 +175,7 @@ class FeedbackManager(QObject):
         msg_box.setIcon(icon)
         msg_box.set_localized_title(title)
         msg_box.setTextFormat(Qt.TextFormat.RichText)
-        msg_box.localize(lambda text: msg_box.setText(self._format_html(text) + (f"<br><br>{self._format_html(details)}" if details else "")), message_key, **kwargs)
+        msg_box.localize(lambda text: msg_box.setText(self._format_html(text, details)), message_key, **kwargs)
         msg_box.exec()
 
     def ask_question(
@@ -122,9 +194,11 @@ class FeedbackManager(QObject):
         msg_box.translator = t
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.set_localized_title(title_key, **kwargs)
-        details_html = details if details_is_html else self._format_html(details)
         msg_box.setTextFormat(Qt.TextFormat.RichText)
-        msg_box.localize(lambda text: msg_box.setText(self._format_html(text) + (f"<br><br>{details_html}" if details else "")), message_key, **kwargs)
+        if details and details_is_html:
+            msg_box.localize(lambda text: msg_box.setText(self._format_html(text) + "<br><br>" + details), message_key, **kwargs)
+        else:
+            msg_box.localize(lambda text: msg_box.setText(self._format_html(text, details)), message_key, **kwargs)
         msg_box.setStandardButtons(
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
@@ -164,11 +238,8 @@ class FeedbackManager(QObject):
         msg_box.translator = self._tr
         msg_box.setIcon(QMessageBox.Icon.Warning)
         msg_box.set_localized_title("dialogs.patching_warning.title")
-        text = self._format_html(message)
-        if details:
-            text = f"{text}<br><br>{self._format_html(details)}"
         msg_box.setTextFormat(Qt.TextFormat.RichText)
-        msg_box.setText(text)
+        msg_box.setText(self._format_html(message, details))
         apply_button = msg_box.add_localized_button("dialogs.patching_warning.apply_arrangement", QMessageBox.ButtonRole.AcceptRole)
         continue_button = msg_box.add_localized_button("dialogs.patching_warning.launch_without_changes", QMessageBox.ButtonRole.ActionRole)
         msg_box.add_localized_button("dialogs.patching_warning.cancel_button", QMessageBox.ButtonRole.RejectRole)
@@ -188,11 +259,8 @@ class FeedbackManager(QObject):
         msg_box.translator = self._tr
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.set_localized_title("dialogs.patching_warning.title")
-        text = self._format_html(message)
-        if details:
-            text = f"{text}<br><br>{self._format_html(details)}"
         msg_box.setTextFormat(Qt.TextFormat.RichText)
-        msg_box.setText(text)
+        msg_box.setText(self._format_html(message, details))
         activate_button = msg_box.add_localized_button("dialogs.patching_warning.activate_dependencies", QMessageBox.ButtonRole.AcceptRole)
         continue_button = msg_box.add_localized_button("dialogs.patching_warning.launch_without_dependencies", QMessageBox.ButtonRole.ActionRole)
         msg_box.add_localized_button("dialogs.patching_warning.cancel_button", QMessageBox.ButtonRole.RejectRole)
@@ -212,9 +280,9 @@ class FeedbackManager(QObject):
         msg_box.translator = self._tr
         msg_box.setIcon(QMessageBox.Icon.Warning)
         msg_box.set_localized_title("dialogs.patching_warning.title")
-        text = self._format_html(self._tr("dialogs.patching_warning.recovery_failed", folder=backup_folder))
+        text = self._tr("dialogs.patching_warning.recovery_failed", folder=backup_folder)
         msg_box.setTextFormat(Qt.TextFormat.RichText)
-        msg_box.setText(f"{text}<br><br>{self._format_html(details)}")
+        msg_box.setText(self._format_html(text, details))
         retry_button = msg_box.add_localized_button("data_root.retry", QMessageBox.ButtonRole.AcceptRole)
         keep_button = msg_box.add_localized_button("dialogs.patching_warning.leave_files", QMessageBox.ButtonRole.DestructiveRole)
         cancel_button = msg_box.add_localized_button("dialogs.patching_warning.cancel_button", QMessageBox.ButtonRole.RejectRole)
@@ -233,9 +301,9 @@ class FeedbackManager(QObject):
         msg_box.translator = self._tr
         msg_box.setIcon(QMessageBox.Icon.Warning)
         msg_box.set_localized_title("dialogs.patching_warning.title")
-        text = self._format_html(self._tr("dialogs.patching_warning.recovery_conflict"))
+        text = self._tr("dialogs.patching_warning.recovery_conflict")
         msg_box.setTextFormat(Qt.TextFormat.RichText)
-        msg_box.setText(f"{text}<br><br>{self._format_html(details)}")
+        msg_box.setText(self._format_html(text, details))
         force_button = msg_box.add_localized_button("dialogs.patching_warning.force_restore", QMessageBox.ButtonRole.DestructiveRole)
         keep_button = msg_box.add_localized_button("dialogs.patching_warning.keep_external_changes", QMessageBox.ButtonRole.RejectRole)
         msg_box.setDefaultButton(keep_button)
@@ -257,11 +325,8 @@ class FeedbackManager(QObject):
         msg_box.translator = self._tr
         msg_box.setIcon(QMessageBox.Icon.Question)
         msg_box.set_localized_title("dialogs.patching_warning.title")
-        text = self._format_html(message)
-        if details:
-            text = f"{text}<br><br>{self._format_html(details)}"
         msg_box.setTextFormat(Qt.TextFormat.RichText)
-        msg_box.setText(text)
+        msg_box.setText(self._format_html(message, details))
         resolve_button = None
         if can_download or can_activate:
             resolve_button = msg_box.add_localized_button("dialogs.patching_warning.install_and_activate_dependencies"
@@ -306,13 +371,9 @@ class FeedbackManager(QObject):
         else:
             message_text = message
         while True:
-            full_message = self._format_html(message_text)
-            if details:
-                scrolled = self._format_html(details, SCROLL_DIALOG_MAX_LINES, SCROLL_DIALOG_MAX_CHARS)
-                full_message = f"{full_message}<br><br>{scrolled}"
             action, dont_show_again = self._exec_patching_warning_dialog(
                 title,
-                full_message,
+                self._warning_text(message_text, details),
                 icon,
                 bool(warning_id),
                 bool(report_path),
@@ -332,7 +393,7 @@ class FeedbackManager(QObject):
     def _exec_patching_warning_dialog(
         self,
         title: str,
-        message_html: str,
+        message_text: str,
         icon: QMessageBox.Icon,
         allow_disable: bool,
         has_report: bool,
@@ -345,7 +406,7 @@ class FeedbackManager(QObject):
         dialog.setModal(True)
         available = cast(QScreen, dialog.screen()).availableGeometry()
         dialog.setMinimumWidth(min(420, available.width() - 40))
-        dialog.setMaximumSize(available.width() - 40, available.height())
+        dialog.setMaximumSize(available.width() - 40, available.height() - 80)
         dialog.resize(min(760, dialog.maximumWidth()), min(460, dialog.maximumHeight()))
         dialog.setObjectName("patching_warning_dialog")
         result = {"action": "cancel"}
@@ -369,32 +430,21 @@ class FeedbackManager(QObject):
         icon_label.setPixmap(pixmap)
         body.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignTop)
 
-        message_label = QLabel(dialog)
-        message_label.setTextFormat(Qt.TextFormat.RichText)
-        message_label.setWordWrap(True)
-        message_label.setText(message_html)
+        message_view = QPlainTextEdit(dialog)
+        message_view.setReadOnly(True)
+        message_view.setFrameShape(QPlainTextEdit.Shape.NoFrame)
+        message_view.setPlainText(message_text)
         if warning_event is not None:
             definition = get_warning_definition(warning_event.warning_id)
             dialog.set_localized_title(definition.title_key, **warning_event.context)
             if not warning_event.fallback_message:
-                details = self._format_html(
-                    warning_event.details, SCROLL_DIALOG_MAX_LINES, SCROLL_DIALOG_MAX_CHARS
-                )
                 dialog.localize(
-                    lambda text: message_label.setText(self._format_html(text) + (f"<br><br>{details}" if details else "")),
+                    lambda text: message_view.setPlainText(self._warning_text(text, warning_event.details)),
                     definition.body_key,
-                    owner=message_label,
+                    owner=message_view,
                     **warning_event.context,
                 )
-        message_label.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
-        )
-        scroll = QScrollArea(dialog)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidget(message_label)
-        body.addWidget(scroll, 1)
+        body.addWidget(message_view, 1)
         root.addLayout(body)
 
         buttons = QHBoxLayout()
