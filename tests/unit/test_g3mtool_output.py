@@ -1,6 +1,8 @@
 """Regression coverage for the current patch backend adapter."""
 
 import io
+import os
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -98,6 +100,32 @@ def test_xpatch_commands_keep_their_original_arguments(
         input_path,
         "output.win",
     ]
+
+
+def test_cancelling_a_patch_cleans_its_files_and_keeps_the_bundle_cache(tmp_path, monkeypatch):
+    import sys
+    import tempfile
+
+    root = tmp_path / "temp"
+    root.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(root))
+    monkeypatch.delenv("DOTNET_BUNDLE_EXTRACT_BASE_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "xpatch").write_text(
+        "import os, time\nfrom pathlib import Path\n"
+        "folder = Path(os.environ['TMP' if os.name == 'nt' else 'TMPDIR'])\n"
+        "(folder / 'original').write_bytes(b'work')\n"
+        "Path('ready').write_text(str(folder) + '\\n' + os.environ.get('DOTNET_BUNDLE_EXTRACT_BASE_DIR', ''), encoding='utf-8')\n"
+        "time.sleep(30)\n"
+    )
+    manager = G3MToolManager(Mock(local_config={}))
+    manager.is_cancelled = (tmp_path / "ready").exists
+    result, _, _ = manager._run([sys.executable, "xpatch"])
+    assert result != 0
+    work, bundle = (tmp_path / "ready").read_text(encoding="utf-8").split("\n")
+    assert Path(work).parent == root
+    assert not Path(work).exists()
+    assert bundle == (str(root / ".net") if os.name == "nt" else "")
 
 
 def test_cancel_kills_a_running_command_at_once():

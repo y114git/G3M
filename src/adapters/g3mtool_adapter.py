@@ -8,6 +8,7 @@ import os
 import platform
 import re
 import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -558,9 +559,18 @@ class G3MToolManager:
             startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             startupinfo.wShowWindow = subprocess.SW_HIDE
             creationflags = subprocess.CREATE_NO_WINDOW
+        temporary = None
         try:
+            env = None
+            if cmd[1:2] in (["patch"], ["xpatch"]):
+                # Killing the process tree skips the tool's cleanup. Keep its working files apart, and the .NET cache of Windows builds outside.
+                temporary = tempfile.TemporaryDirectory(prefix="g3m-", ignore_cleanup_errors=True)
+                env = dict(os.environ, TEMP=temporary.name, TMP=temporary.name, TMPDIR=temporary.name)
+                if creationflags:
+                    env.setdefault("DOTNET_BUNDLE_EXTRACT_BASE_DIR", os.path.join(tempfile.gettempdir(), ".net"))
             process = subprocess.Popen(
                 cmd,
+                env=env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -644,3 +654,6 @@ class G3MToolManager:
                 exc_info=True,
             )
             return (-1, "", friendly_error)
+        finally:
+            if temporary is not None:
+                temporary.cleanup()
