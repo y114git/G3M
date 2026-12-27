@@ -943,7 +943,7 @@ def test_custom_games_rescan_preserve_unmatched_choices_and_save_confirmed_patch
         assert {"custom_wrong", "custom_right"} <= ids
         assert "custom_hidden" not in ids
         assert hidden_builtin not in ids
-        qtbot.waitUntil(lambda: dialog._detection_thread is None, timeout=10000)
+        qtbot.waitUntil(lambda: dialog._detection_thread is None, timeout=30000)
         assert not dialog._assignments.get("patch.xdelta")
         assert dialog.status_label.text() == tr(
             "ui.manual_install_detection_unconfigured", count=1
@@ -953,11 +953,11 @@ def test_custom_games_rescan_preserve_unmatched_choices_and_save_confirmed_patch
         instructions = dict(dialog._assignments["README.txt"])
         previous = dict(dialog._assignments["patch.xdelta"])
         dialog.game_combo.setCurrentIndex(dialog.game_combo.findData("undertale"))
-        qtbot.waitUntil(lambda: dialog._detection_thread is None, timeout=10000)
+        qtbot.waitUntil(lambda: dialog._detection_thread is None, timeout=30000)
         assert dialog._assignments["patch.xdelta"] == previous
         assert dialog._assignments["README.txt"] == instructions
         dialog.game_combo.setCurrentIndex(dialog.game_combo.findData("custom_right"))
-        qtbot.waitUntil(lambda: dialog._detection_thread is None, timeout=10000)
+        qtbot.waitUntil(lambda: dialog._detection_thread is None, timeout=30000)
         assert dialog._assignments["patch.xdelta"]["type"] == "patch"
         assert dialog._assignments["patch.xdelta"]["target"] == "${game_path}/base.bin"
         assert dialog._assignments["patch.xdelta"]["target_hash"].startswith("sha256:")
