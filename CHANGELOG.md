@@ -1,3 +1,11 @@
+### Version 3.4.9 — Unreleased
+
+- Modding tools run on the new G3MTool and G3MLib: a patch no longer carries every sprite and sound when the files next to a data file are missing, and copied scripts and objects of a mod work in the game.
+- When G3M was closed while mods were applied, it restores the game files before the next launch, also from a shortcut, and asks you when a file changed in between. Before, a launch could mix files of two sessions.
+- Cancelling a patch removes its working files.
+- Long messages stay readable and point to the log viewer, and a file that xdelta cannot open is named.
+- On Linux, folders, files and links open in your own programs instead of failing with a library error, the window shows its icon on Wayland, and the menu entry has an icon and a description.
+
 ### Version 3.4.8 — 11.12.26
 
 - Modding tools run on the new G3MTool and G3MLib: mods converted from xdelta keep their sounds in the right audio groups, merging many mods keeps the audio, events and code of every mod, and mods applied one after another keep their order.
