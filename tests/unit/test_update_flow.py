@@ -515,8 +515,10 @@ def test_stage_next_to_the_program_inherits_its_permissions(
     assert list(tmp_path.iterdir()) == [control]
 
 
-def test_only_old_abandoned_stages_are_removed(tmp_path, monkeypatch):
-    monkeypatch.setattr(sys, "executable", str(tmp_path / "G3M.exe"))
+@pytest.mark.parametrize("program", ["G3M.exe", "protected/G3M.exe"])
+def test_only_old_abandoned_stages_are_removed(tmp_path, monkeypatch, program):
+    monkeypatch.setattr(sys, "executable", str(tmp_path / program))
+    monkeypatch.setattr(path_utils.tempfile, "gettempdir", lambda: str(tmp_path if "/" in program else tmp_path / "temp"))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(path_utils, "CURRENT_PLATFORM", "Linux")
     old, fresh, unrelated = (tmp_path / f"g3m-update-{name}" for name in "abc")
