@@ -496,13 +496,21 @@ def test_stage_next_to_the_program_inherits_its_permissions(
     monkeypatch.setattr(checker, "_windows_installed", lambda _: False)
     if os.name != "nt":
         monkeypatch.setattr(updates.platform, "system", lambda: "Linux")
+
+    def permissions(folder):
+        listing = subprocess.check_output(["icacls", str(folder)], errors="replace")
+        return listing.replace(str(folder), "").split()
+
+    if os.name == "nt":
+        # Everyone may read: a private folder would not have this entry.
+        subprocess.run(["icacls", tmp_path, "/grant", "*S-1-1-0:(OI)(CI)RX"], check=True)
     control = tmp_path / "control"
     control.mkdir()
     seen = []
 
     def download(_info, folder):
         if os.name == "nt":
-            seen.append(subprocess.check_output(["icacls", folder], errors="replace"))
+            seen.append(permissions(folder))
         else:
             seen.append(Path(folder).stat().st_mode & 0o777)
         raise AppError("errors.damaged_update")
@@ -510,7 +518,7 @@ def test_stage_next_to_the_program_inherits_its_permissions(
     monkeypatch.setattr(checker, "_download_archive", download)
     checker._update_worker({"version": "9.9.9"})
     if os.name == "nt":
-        assert "(I)" in seen[0]
+        assert seen[0] == permissions(control)
     else:
         assert seen[0] == control.stat().st_mode & 0o777
     assert list(tmp_path.iterdir()) == [control]
@@ -674,6 +682,8 @@ def test_windows_swap_in_custom_folder(
     target = tmp_path / "custom [1] & 'æ' %TEMP% 你好" / "G3M.exe"
     target.parent.mkdir()
     shutil.copyfile(dummy_programs / "OLD.exe", target)
+    # Two releases never share a time; robocopy takes the same size and time for the same content.
+    os.utime(target, (0, 10**9))
     shutil.copyfile(dummy_programs / "NEW.exe", str(target) + ".new")
     protected = failure == "protected"
     if protected:
