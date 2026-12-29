@@ -294,7 +294,8 @@ def test_beta_updates_also_offer_a_newer_stable_release(
     monkeypatch.setattr(updates, "ARCH", "x86_64")
     checker = updates.UpdateChecker(app_state=app_state, feedback_service=Mock())
 
-    assert checker.get_update_info(system="Linux", beta_enabled=beta_enabled)["version"] == expected
+    info = checker.get_update_info(system="Linux", beta_enabled=beta_enabled)
+    assert info and info["version"] == expected
 
 
 def test_version_order():
