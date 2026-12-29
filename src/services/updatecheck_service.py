@@ -122,33 +122,46 @@ class UpdateChecker(QObject):
             beta_enabled = self.app_state.local_config.get(
                 "beta_updates_enabled", False
             )
-        launcher_files = self.app_state.global_settings.get("launcher_files")
-        beta_files = self.app_state.global_settings.get("launcher_beta_files")
+        settings = self.app_state.global_settings
+        channels = [settings.get("launcher_files")]
         # A newer stable release also reaches the people who take betas.
-        if (
-            beta_enabled
-            and isinstance(beta_files, dict)
-            and (
-                not isinstance(launcher_files, dict)
-                or version_sort_key(str(beta_files.get("version", "")).strip())
-                > version_sort_key(str(launcher_files.get("version", "")).strip())
-            )
-        ):
-            launcher_files = beta_files
-        self.awaiting_settings = not isinstance(launcher_files, dict)
-        if not isinstance(launcher_files, dict):
+        if beta_enabled:
+            channels.append(settings.get("launcher_beta_files"))
+        feeds = [feed for feed in channels if isinstance(feed, dict)]
+        self.awaiting_settings = not feeds
+        if not feeds:
             self._safe_update_status(
                 tr("status.update_info_not_found"), UI_COLORS["status_warning"]
             )
             return None
-        remote_version = str(launcher_files.get("version", "")).strip()
-        if not remote_version or version_sort_key(remote_version) <= version_sort_key(
-            APP_VERSION
-        ):
+        newer = False
+        best = None
+        for feed in feeds:
+            version = str(feed.get("version", "")).strip()
+            if version_sort_key(version) <= version_sort_key(APP_VERSION):
+                continue
+            newer = True
+            offer = self._platform_offer(feed, version, system)
+            if offer and (
+                not best or version_sort_key(version) > version_sort_key(best["version"])
+            ):
+                best = offer
+        if best:
+            return best
+        if newer:
+            self._safe_update_status(
+                tr("errors.no_build_for_os", platform=self._get_platform_key(system)),
+                UI_COLORS["status_warning"],
+            )
+        else:
             self._safe_update_status(
                 tr("status.app_version_up_to_date"), UI_COLORS["status_success"]
             )
-            return None
+        return None
+
+    def _platform_offer(
+        self, launcher_files: dict, remote_version: str, system: str
+    ) -> dict | None:
         platform_key = self._get_platform_key(system)
         urls = launcher_files.get("urls") or {}
         key = platform_key or ""
@@ -168,11 +181,7 @@ class UpdateChecker(QObject):
                 download_url = download_url.replace(setup, setup.removesuffix("Setup-"))
             else:
                 download_url = None
-        if not download_url:
-            self._safe_update_status(
-                tr("errors.no_build_for_os", platform=platform_key),
-                UI_COLORS["status_warning"],
-            )
+        if not download_url or not self._matches_version(download_url, remote_version):
             return None
         return {
             "version": remote_version,
@@ -188,6 +197,11 @@ class UpdateChecker(QObject):
             "message_ru": launcher_files.get("message_ru"),
             "message_en": launcher_files.get("message_en"),
         }
+
+    @staticmethod
+    def _matches_version(url: str, version: str) -> bool:
+        tag = urlsplit(url).path.split("/")[-2:-1]
+        return bool(tag) and tag[0].removeprefix("v") == version.removeprefix("v")
 
     def perform_update(self, update_info):
         self.status_changed.emit(
@@ -257,6 +271,8 @@ class UpdateChecker(QObject):
         raise AppError("errors.invalid_update_url")
 
     def _download_archive(self, update_info: dict, tmp_dir: str) -> str:
+        if not self._matches_version(update_info["url"], update_info["version"]):
+            raise AppError("errors.invalid_update_url")
         archive = Path(tmp_dir, "update.zip")
         self.status_changed.emit(
             tr("status.downloading_version", version=update_info["version"]),

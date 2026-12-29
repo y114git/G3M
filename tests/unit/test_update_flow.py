@@ -30,7 +30,7 @@ def test_get_update_info_returns_platform_specific_payload(app_state, monkeypatc
     app_state.global_settings = {
         "launcher_files": {
             "version": "9.9.9",
-            "urls": {"linux-x86_64": "https://example.com/g3m.tar.gz"},
+            "urls": {"linux-x86_64": RELEASE},
             "message": "Update",
         }
     }
@@ -41,7 +41,7 @@ def test_get_update_info_returns_platform_specific_payload(app_state, monkeypatc
 
     assert update_info == {
         "version": "9.9.9",
-        "url": "https://example.com/g3m.tar.gz",
+        "url": RELEASE,
         "message": "Update",
         "message_ru": None,
         "message_en": None,
@@ -56,7 +56,7 @@ def test_get_update_info_skips_current_version(app_state):
     app_state.global_settings = {
         "launcher_files": {
             "version": APP_VERSION,
-            "urls": {"linux-x86_64": "https://example.com/g3m.tar.gz"},
+            "urls": {"linux-x86_64": RELEASE},
         }
     }
     checker = UpdateChecker(app_state=app_state, feedback_service=feedback_service)
@@ -288,7 +288,7 @@ def test_beta_updates_also_offer_a_newer_stable_release(
     app_state, monkeypatch, stable, beta, beta_enabled, expected
 ):
     app_state.global_settings = {
-        key: {"version": version, "urls": {"linux-x86_64": "https://example.com/g3m.zip"}}
+        key: {"version": version, "urls": {"linux-x86_64": RELEASE.replace("9.9.9", version)}}
         for key, version in (("launcher_files", stable), ("launcher_beta_files", beta))
     }
     monkeypatch.setattr(updates, "ARCH", "x86_64")
@@ -313,7 +313,10 @@ def checker(app_state):
 def test_windows_feed_uses_matching_metadata(checker, monkeypatch, installed):
     monkeypatch.setattr(updates, "ARCH", "AMD64")
     monkeypatch.setattr(checker, "_windows_installed", lambda _: installed)
-    urls = {"windows-x86_64": "setup", "windows-x86_64-portable": "portable"}
+    urls = {
+        "windows-x86_64": RELEASE + "?setup",
+        "windows-x86_64-portable": RELEASE + "?portable",
+    }
     checker.app_state.global_settings = {
         "launcher_files": {
             "version": "9.9.9",
@@ -323,7 +326,7 @@ def test_windows_feed_uses_matching_metadata(checker, monkeypatch, installed):
         }
     }
     info = checker.get_update_info(system="Windows")
-    assert info["url"] == info["sha256"] == ("setup" if installed else "portable")
+    assert info["url"] == info["sha256"] == RELEASE + ("?setup" if installed else "?portable")
     assert info["size"] == 10
     del urls["windows-x86_64-portable"]
     if not installed:
@@ -398,6 +401,30 @@ def fake_release(monkeypatch):
         finally:
             server.shutdown()
             thread.join()
+
+
+def test_stale_release_tag_is_never_downloaded(checker, tmp_path, fake_release, monkeypatch):
+    monkeypatch.setattr(updates, "ARCH", "x86_64")
+    checker.app_state.global_settings = {
+        "launcher_files": {"version": "9.9.10", "urls": {"linux-x86_64": RELEASE}}
+    }
+    assert checker.get_update_info(system="Linux") is None
+    with pytest.raises(AppError):
+        checker._download_archive({"version": "9.9.10", "url": RELEASE}, str(tmp_path))
+    assert not fake_release.calls
+
+
+def test_incompatible_beta_leaves_stable_available(checker, monkeypatch):
+    monkeypatch.setattr(updates, "ARCH", "x86_64")
+    checker.app_state.global_settings = {
+        "launcher_files": {"version": "9.9.9", "urls": {"linux-x86_64": RELEASE}},
+        "launcher_beta_files": {
+            "version": "9.9.10-beta.1",
+            "urls": {"windows-x86_64": RELEASE.replace("9.9.9", "9.9.10-beta.1")},
+        },
+    }
+    info = checker.get_update_info(system="Linux", beta_enabled=True)
+    assert info and info["version"] == "9.9.9"
 
 
 def test_download_verifies_release_and_redirect(checker, tmp_path, fake_release):
