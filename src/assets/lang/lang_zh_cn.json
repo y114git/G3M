@@ -1037,6 +1037,7 @@
     "status_installing": "安装中…",
     "status_overwrite_pending": "冲突",
     "manual_install_status_hint": "{name} 需要手动安装。请打开“下载”并选择“继续设置”。",
+    "status_waiting_install": "正在等待另一个安装完成…",
     "status_needs_manual": "需要手动安装",
     "status_ready": "准备安装",
     "status_installed": "已安装",

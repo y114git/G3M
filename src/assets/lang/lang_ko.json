@@ -1037,6 +1037,7 @@
     "status_installing": "설치 중…",
     "status_overwrite_pending": "충돌",
     "manual_install_status_hint": "{name}은(는) 수동 설치가 필요합니다. 다운로드에서 설치 계속을 선택하세요.",
+    "status_waiting_install": "다른 설치가 끝나기를 기다리는 중…",
     "status_needs_manual": "수동 설치 필요",
     "status_ready": "설치 준비 완료",
     "status_installed": "설치됨",

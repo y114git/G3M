@@ -76,6 +76,7 @@ class DownloadRecord:
     error_code: str | None = None
     error_message: str | None = None
     ever_installed: bool = False
+    waiting_for_install: bool = False  # Continue Setup is queued; never restored from disk
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -85,7 +86,9 @@ class DownloadRecord:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DownloadRecord:
         """Deserialize from a dict. Unknown keys are silently ignored."""
-        return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
+        record = cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
+        record.waiting_for_install = False
+        return record
 
     def touch(self):
         self.updated_at = utc_now_iso()

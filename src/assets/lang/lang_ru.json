@@ -1037,6 +1037,7 @@
     "status_installing": "Установка…",
     "status_overwrite_pending": "Конфликт",
     "manual_install_status_hint": "Для «{name}» нужна ручная установка. Откройте «Загрузки» и нажмите «Продолжить настройку».",
+    "status_waiting_install": "Ожидание завершения другой установки…",
     "status_needs_manual": "Требуется ручная установка",
     "status_ready": "Готов к установке",
     "status_installed": "Установлен",

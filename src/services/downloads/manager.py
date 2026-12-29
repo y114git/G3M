@@ -355,6 +355,9 @@ class DownloadsManager(QObject):
         self._emit_badge()
 
     def _installing_with_worker(self) -> bool:
+        presenter = self._resolve_presenter_parent(self.parent())[1]
+        if getattr(presenter, "is_converting", False) is True:
+            return True  # a conversion outlives the dialog that started it
         return any(other.use_status == UseStatus.USING and other.id in self._workers for other in self._store.records)
 
     def _start_use(self, record_id: str):
@@ -635,6 +638,11 @@ class DownloadsManager(QObject):
 
     def action_continue_setup(self, record_id: str, parent_widget=None):
         record = self._store.find(record_id)
+        if record and not record.waiting_for_install:
+            self._continue_setup(record_id, parent_widget)
+
+    def _continue_setup(self, record_id: str, parent_widget):
+        record = self._store.find(record_id)
         if (
             not record
             or record.target_kind != TargetKind.MOD
@@ -642,12 +650,17 @@ class DownloadsManager(QObject):
             or record.id == self._auto_manual_active
         ):
             return
-        if self._auto_manual_active or self._installing_with_worker():
-            # Installs write into the same mods folder, so the dialog waits for its turn.
-            QTimer.singleShot(500, lambda: self.action_continue_setup(record_id, parent_widget))
-            return
         if record.id in self._auto_manual_queue:
             self._auto_manual_queue.remove(record.id)
+        busy = bool(self._auto_manual_active) or self._installing_with_worker()
+        if record.waiting_for_install != busy:
+            record.waiting_for_install = busy
+            self._store.update(record)
+            self.record_updated.emit(record)
+        if busy:
+            # Installs write into the same mods folder, so the dialog waits for its turn.
+            QTimer.singleShot(500, lambda: self._continue_setup(record_id, parent_widget))
+            return
         if parent_widget is not None and sip.isdeleted(parent_widget):
             parent_widget = None  # the window that asked was closed while waiting
         self._auto_manual_active = record.id

@@ -516,10 +516,35 @@ def test_continue_setup_waits_for_a_running_install(tmp_path, qapp, monkeypatch)
 
     manager.action_continue_setup("second")
 
+    manager.action_continue_setup("second")
+
     opened.assert_not_called()
-    assert manager._auto_manual_queue == ["second"]
+    assert record.waiting_for_install
+    assert len(later) == 1
+    assert manager._auto_manual_queue == []
+    assert not DownloadRecord.from_dict(record.to_dict()).waiting_for_install
     manager._auto_manual_active = None
     later.pop()()
     assert active == ["second"]
     assert manager._auto_manual_active is None
-    assert manager._auto_manual_queue == []
+    assert not record.waiting_for_install
+
+
+@pytest.mark.parametrize("ending", ["delete", "cancel"])
+def test_removing_or_cancelling_a_record_ends_its_wait(tmp_path, qapp, monkeypatch, ending):
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+    record = DownloadRecord(id="waiting", display_name="Mod", use_status=UseStatus.NEEDS_MANUAL)
+    manager.store.add(record)
+    opened, later = Mock(), []
+    monkeypatch.setattr(manager, "_open_manual_install_dialog", opened)
+    monkeypatch.setattr("services.downloads.manager.QTimer.singleShot", lambda _ms, call: later.append(call))
+    presenter = SimpleNamespace(is_converting=True)
+    monkeypatch.setattr(manager, "_resolve_presenter_parent", lambda _parent: (None, presenter))
+    manager.action_continue_setup("waiting")
+
+    getattr(manager, "action_delete" if ending == "delete" else "action_cancel_download")("waiting")
+    presenter.is_converting = False
+    later.pop()()
+
+    opened.assert_not_called()
+    assert not later

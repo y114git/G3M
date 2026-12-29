@@ -136,7 +136,10 @@ class _RecordWidget(QFrame):
             "cancelled": tr("downloads.status_cancelled"),
             "failed": tr("downloads.status_failed"),
         }
-        self._status_label.setText(status_tr_map.get(status_key, status_key))
+        waiting = status_key == "needs_manual" and r.waiting_for_install
+        self._status_label.setText(
+            tr("downloads.status_waiting_install") if waiting else status_tr_map.get(status_key, status_key)
+        )
         self._status_label.setStyleSheet(
             "color: #e05555;" if status_key == "failed" else ""
         )
@@ -164,6 +167,7 @@ class _RecordWidget(QFrame):
         visible = set(visible_map.get(status_key, ()))
         for key, btn in self._buttons.items():
             btn.setVisible(key in visible)
+        self._buttons["continue_setup"].setEnabled(not waiting)
 
     def _on_delete(self):
         reply = safe_question(

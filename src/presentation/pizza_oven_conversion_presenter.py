@@ -64,6 +64,10 @@ class PizzaOvenConversionPresenter:
         except Exception:
             logger.warning("PizzaOven conversion warning dialog failed", exc_info=True)
 
+    @property
+    def is_converting(self) -> bool:
+        return bool(self._active_workers)
+
     def should_offer_conversion(
         self, prepared_path: str, gamebanana_metadata: dict | None = None
     ) -> bool:

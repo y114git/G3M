@@ -1037,6 +1037,7 @@
     "status_installing": "インストール中…",
     "status_overwrite_pending": "紛争",
     "manual_install_status_hint": "{name} は手動インストールが必要です。「ダウンロード」で「セットアップを続行する」を選んでください。",
+    "status_waiting_install": "別のインストールの完了を待っています…",
     "status_needs_manual": "手動インストールが必要です",
     "status_ready": "インストールの準備ができました",
     "status_installed": "インストール済み",

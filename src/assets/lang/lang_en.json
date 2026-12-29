@@ -1037,6 +1037,7 @@
     "status_installing": "Installing…",
     "status_overwrite_pending": "Conflict",
     "manual_install_status_hint": "{name} needs manual installation. Open Downloads and choose Continue Setup.",
+    "status_waiting_install": "Waiting for another installation to finish…",
     "status_needs_manual": "Manual Install Required",
     "status_ready": "Ready to Install",
     "status_installed": "Installed",
