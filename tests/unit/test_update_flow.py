@@ -560,13 +560,40 @@ def test_only_old_abandoned_stages_are_removed(tmp_path, monkeypatch, program):
     old, fresh, unrelated = (tmp_path / f"g3m-update-{name}" for name in "abc")
     for folder in (old, fresh, unrelated):
         folder.mkdir()
-    for folder in (old, fresh):
+    # A user's own files: a copy of the program named .old, and a folder that only looks like a stage.
+    users = tmp_path / f"{Path(program).name}.old"
+    users.write_bytes(b"a copy the user keeps")
+    kept = [tmp_path / f"g3m-update-{name}" for name in ("notes", "previous", "original")]
+    for folder in kept:
+        folder.mkdir()
         (folder / "update.zip").touch()
-    for folder in (old, unrelated):
+    for folder in kept[1:]:
+        (folder / ".g3m-stage").touch()
+        (folder / folder.name.removeprefix("g3m-update-")).mkdir()
+    for folder in (old, fresh):
+        (folder / ".g3m-stage").touch()
+    for folder in (old, unrelated, *kept):
         os.utime(folder, (0, 0))
     path_utils.cleanup_old_updater_files()
     assert not old.exists()
-    assert fresh.exists() and unrelated.exists()
+    assert fresh.exists() and unrelated.exists() and users.exists()
+    assert all(folder.exists() for folder in kept)
+
+
+@pytest.mark.parametrize("where", ["temp", "program"])
+def test_only_the_temp_folder_loses_an_unmarked_stage_of_3_4_8(tmp_path, monkeypatch, where):
+    (tmp_path / "temp").mkdir()
+    (tmp_path / "program").mkdir()
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "program" / "G3M"))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(path_utils, "CURRENT_PLATFORM", "Linux")
+    monkeypatch.setattr(path_utils.tempfile, "gettempdir", lambda: str(tmp_path / "temp"))
+    stage = tmp_path / where / "g3m-update-a1b2_c3d"
+    (stage / "extracted").mkdir(parents=True)
+    (stage / "update.zip").touch()
+    os.utime(stage, (0, 0))
+    path_utils.cleanup_old_updater_files()
+    assert stage.exists() == (where == "program")
 
 
 @pytest.mark.parametrize("installed", [True, False])
@@ -613,11 +640,13 @@ def test_unix_helper_restarts_and_cleans(checker, tmp_path, failure):
             else b"#!/bin/bash\necho ok > started\n"
         )
         payload.chmod(0o700)
+    # A program file must be at its path at every step: note a move that finds it gone.
+    missing = 'mv() { if [ "${@: -1}" = "$target" ] && [ ! -e "$target" ]; then echo > gone; fi; command mv "$@"; }\n'
     subprocess.run(
         [
             bash,
             "-c",
-            checker._unix_script(),
+            missing + checker._unix_script(),
             "test",
             "99999999",
             f"./{target.name}",
@@ -630,12 +659,40 @@ def test_unix_helper_restarts_and_cleans(checker, tmp_path, failure):
         timeout=15,
     )
     assert not stage.exists()
+    assert not (tmp_path / "gone").exists()
     if failure == "success":
         assert (tmp_path / "started").exists()
         assert not (tmp_path / "restored").exists()
     else:
         reason = "replace" if failure == "move" else "start"
         assert (tmp_path / "restored").read_text().strip() == reason
+
+
+def test_unix_helper_keeps_the_backup_that_cannot_be_put_back(checker, tmp_path):
+    bash = (
+        "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else shutil.which("bash")
+    )
+    if not bash or not Path(bash).exists():
+        pytest.skip("bash unavailable")
+    stage = tmp_path / "stage"
+    binary = Path("Contents", "MacOS", "G3M")
+    scripts = {
+        tmp_path / "G3M.app": b'#!/bin/bash\necho "$G3M_UPDATE_FAILED $G3M_UPDATE_BACKUP" > said\n',
+        # A file where the failed bundle should go makes the restore fail.
+        stage / "new.app": b"#!/bin/bash\necho > stage/failed\nexit 1\n",
+    }
+    for bundle, script in scripts.items():
+        (bundle / binary).parent.mkdir(parents=True)
+        (bundle / binary).write_bytes(script)
+        (bundle / binary).chmod(0o700)
+    subprocess.run(
+        [bash, "-c", checker._unix_script(), "test", "99999999", "./G3M.app", "stage/new.app", "stage", f"/{binary.as_posix()}"],
+        cwd=tmp_path,
+        check=True,
+        timeout=15,
+    )
+    assert (tmp_path / "said").read_text().strip() == "restore stage/original"
+    assert (stage / "original" / binary).is_file()
 
 
 @pytest.fixture(scope="module")
@@ -664,6 +721,8 @@ class App {
         string failure = Environment.GetEnvironmentVariable("G3M_UPDATE_FAILED");
 #if OLD
         File.WriteAllText(path + ".old", failure);
+        if (failure == "restore")
+            File.WriteAllText(path + ".kept", Environment.GetEnvironmentVariable("G3M_UPDATE_BACKUP"));
         return 0;
 #else
         File.WriteAllText(path + ".started", path);
@@ -699,6 +758,7 @@ class App {
         (True, "start"),
         (False, "start"),
         (True, "protected"),
+        (True, "declined"),
     ],
 )
 def test_windows_swap_in_custom_folder(
@@ -712,7 +772,8 @@ def test_windows_swap_in_custom_folder(
     # Two releases never share a time; robocopy takes the same size and time for the same content.
     os.utime(target, (0, 10**9))
     shutil.copyfile(dummy_programs / "NEW.exe", str(target) + ".new")
-    protected = failure == "protected"
+    declined = failure == "declined"
+    protected = failure == "protected" or declined
     if protected:
         failure = "start"
     # A protected install keeps its stage elsewhere.
@@ -737,8 +798,17 @@ def test_windows_swap_in_custom_folder(
     env["FAIL_START"] = str(int(failure == "start"))
     env["LOCK_TARGET"] = str(int(protected))
     # Never elevate: a protected install runs unelevated here, the rest must not reach RunAs.
+    if declined:
+        command[-1] = command[-1].replace("-PassThru -Verb RunAs", "-PassThru -Verb Invalid")
     command[-1] = command[-1].replace("-Verb RunAs", "" if protected else "-Verb Invalid")
-    subprocess.run(command, cwd=tmp_path, env=env, check=True, timeout=60)
+    subprocess.run(command, cwd=tmp_path, env=env, check=not declined, timeout=60)
+    if declined:
+        # The second approval was refused: the only working copy stays and is the one that runs.
+        backup = stage / "previous" / target.name
+        assert backup.read_bytes() == (dummy_programs / "OLD.exe").read_bytes()
+        said = Path(str(target) + ".kept")
+        qtbot.waitUntil(lambda: said.exists() and said.read_text(encoding="utf-8") == str(backup), timeout=10000)
+        return
     assert not stage.exists()
     if installed:
         assert Path(str(target) + ".args").read_text(encoding="utf-8").splitlines() == [

@@ -146,9 +146,13 @@ class BootstrapCoordinator:
         self.window_shown = True
         self._close_splash_and_show_launcher()
         failure = os.environ.pop("G3M_UPDATE_FAILED", None)
+        backup = os.environ.pop("G3M_UPDATE_BACKUP", "")
         if failure:
-            reason = "errors.update_start_failed" if failure == "start" else "errors.update_replace_failed"
-            QMessageBox.warning(self.instance, tr("errors.error"), tr(reason))
+            if failure == "restore":
+                message = tr("errors.update_restore_failed", path=backup)
+            else:
+                message = tr("errors.update_start_failed" if failure == "start" else "errors.update_replace_failed")
+            QMessageBox.warning(self.instance, tr("errors.error"), message)
 
     def _on_initialization_finished(self) -> None:
         if self.window_shown:

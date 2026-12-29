@@ -401,17 +401,31 @@ try {
     if ($child.WaitForExit(30000) -and $child.ExitCode -ne 0) { throw 'Startup failed' }
 } catch {
     $env:G3M_UPDATE_FAILED = $failure
+    $restored = $true
     if ([IO.File]::Exists($backup)) {
         try {
             [IO.File]::Copy($backup, $target, $true)
         } catch {
+            $old = [IO.FileInfo]::new($backup)
+            $now = [IO.FileInfo]::new($target)
+            $restored = $now.Exists -and $now.Length -eq $old.Length -and $now.LastWriteTimeUtc -eq $old.LastWriteTimeUtc
             # A protected install needs a second approval, only when the new version is in place.
-            if ($failure -eq 'start') {
+            if (-not $restored -and $failure -eq 'start') {
                 $copy = '"{0}" "{1}" "{2}" /IS /IT /R:5 /W:1' -f $previous,
                     [IO.Path]::GetDirectoryName($target), [IO.Path]::GetFileName($target)
-                try { Start-Process -FilePath ([IO.Path]::Combine([Environment]::SystemDirectory, 'robocopy.exe')) -ArgumentList $copy -Verb RunAs -Wait } catch {}
+                try {
+                    $robocopy = [IO.Path]::Combine([Environment]::SystemDirectory, 'robocopy.exe')
+                    $restored = (Start-Process -FilePath $robocopy -ArgumentList $copy -Wait -PassThru -Verb RunAs).ExitCode -lt 8
+                } catch {}
             }
         }
+    }
+    if (-not $restored) {
+        # The backup is the only working copy: keep it and let it say where it is.
+        $env:G3M_UPDATE_FAILED = 'restore'
+        $env:G3M_UPDATE_BACKUP = $backup
+        Start-Process -FilePath $backup
+        exit 1
     }
     Start-Process -FilePath $target
 }
@@ -459,8 +473,9 @@ binary=$5
 backup="$stage/original"
 failure=replace
 while kill -0 "$pid" 2>/dev/null; do sleep 0.5; done
-if mv "$target" "$backup"; then
-    if mv "$payload" "$target"; then
+# A file is copied and then renamed over, so the program is never missing; a bundle can only be moved.
+if if [ -d "$target" ]; then mv "$target" "$backup"; else cp -p "$target" "$backup"; fi; then
+    if mv -f "$payload" "$target"; then
         "$target$binary" &
         child=$!
         for _ in $(seq 60); do
@@ -472,9 +487,13 @@ if mv "$target" "$backup"; then
             exit 0
         fi
         failure=start
-        mv "$target" "$payload" || exit 1
     fi
-    mv "$backup" "$target" || exit 1
+    if { [ ! -d "$backup" ] || [ ! -e "$target" ] || mv "$target" "$stage/failed"; } && mv -f "$backup" "$target"; then
+        :
+    else
+        export G3M_UPDATE_FAILED=restore G3M_UPDATE_BACKUP="$backup"
+        exec "$backup$binary"
+    fi
 fi
 rm -rf "$stage"
 export G3M_UPDATE_FAILED="$failure"
@@ -549,6 +568,8 @@ exec "$target$binary"
                 if not installed:
                     raise
                 stage = Path(tempfile.mkdtemp(prefix="g3m-update-"))
+            # Marks the folder as the updater's own for the cleanup at a later start.
+            (stage / ".g3m-stage").touch()
             archive = self._download_archive(update_info, str(stage))
             self.status_changed.emit(
                 tr("status.unpacking_and_installing"), UI_COLORS["status_warning"]

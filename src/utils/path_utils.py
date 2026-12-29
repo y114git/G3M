@@ -529,15 +529,25 @@ def cleanup_old_updater_files():
             )
         else:
             replace_target = current_exe_path
-        backup_path = f"{replace_target}.old"
-        if os.path.exists(backup_path):
-            from utils.file_utils import safe_rmtree
-
-            safe_rmtree(backup_path)
         # Closing G3M during a download leaves its staging folder. A fresh one may still be in use.
-        for folder in (Path(replace_target).parent, Path(tempfile.gettempdir())):
+        temp = Path(tempfile.gettempdir())
+        for folder in (Path(replace_target).parent, temp):
             for stage in folder.glob("g3m-update-*"):
-                if (stage / "update.zip").is_file() and time.time() - stage.stat().st_mtime > 86400:
+                marked = (stage / ".g3m-stage").is_file()
+                # G3M 3.4.8 left unmarked folders with this exact shape in the temp folder.
+                legacy = (
+                    folder == temp
+                    and re.fullmatch(r"g3m-update-[a-z0-9_]{8}", stage.name)
+                    and (stage / "update.zip").is_file()
+                    and (stage / "extracted").is_dir()
+                )
+                # "previous" and "original" hold the only copy of a program that could not be put back.
+                if (
+                    (marked or legacy)
+                    and not (stage / "previous").exists()
+                    and not (stage / "original").exists()
+                    and time.time() - stage.stat().st_mtime > 86400
+                ):
                     shutil.rmtree(stage, ignore_errors=True)
     except Exception as e:
         logger.debug(f"cleanup_old_updater_files: failed: {e}")

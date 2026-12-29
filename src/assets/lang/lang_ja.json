@@ -806,6 +806,7 @@
     "invalid_update_url": "更新リンクの移動先が G3M のリリースではありません。",
     "damaged_update": "更新ファイルが不完全か破損しています。もう一度お試しください。",
     "update_replace_failed": "ファイルを置き換えられなかったため、以前のバージョンの G3M を再起動しました。",
+    "update_restore_failed": "G3M は以前のバージョンを元に戻せませんでした。動作するコピーはここにあります: {path}",
     "update_start_failed": "新しいバージョンを起動できなかったため、以前のバージョンの G3M を再起動しました。",
     "update_permission_error": "アップデート中に権限エラーが発生しました。",
     "update_permission_error_no_write_access": "G3Mを更新するための書き込み権限がありません: {path}\n\n更新を手動でダウンロードするか、管理者/sudo 権限でG3Mを実行してください。",

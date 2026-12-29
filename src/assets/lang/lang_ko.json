@@ -806,6 +806,7 @@
     "invalid_update_url": "업데이트 링크가 G3M 릴리스로 연결되지 않습니다.",
     "damaged_update": "업데이트 파일이 손상되었거나 다운로드가 완료되지 않았습니다. 다시 시도하세요.",
     "update_replace_failed": "파일을 교체할 수 없어 이전 버전의 G3M을 다시 시작했습니다.",
+    "update_restore_failed": "G3M이 이전 버전을 복원하지 못했습니다. 작동하는 사본 위치: {path}",
     "update_start_failed": "새 버전을 시작할 수 없어 이전 버전의 G3M을 다시 시작했습니다.",
     "update_permission_error": "업데이트 중 권한 오류가 발생했습니다.",
     "update_permission_error_no_write_access": "다음 위치에서 G3M를 업데이트할 쓰기 권한이 없습니다: {path}\n\n업데이트를 수동으로 다운로드하거나 관리자/sudo 권한으로 G3M를 실행하세요.",

@@ -806,6 +806,7 @@
     "invalid_update_url": "更新链接未指向 G3M 发布的版本。",
     "damaged_update": "更新文件下载不完整或已损坏。请重试。",
     "update_replace_failed": "无法替换 G3M 文件，已重新启动旧版 G3M。",
+    "update_restore_failed": "G3M 无法还原旧版本。可用的副本位于：{path}",
     "update_start_failed": "新版本无法启动，已重新启动旧版 G3M。",
     "update_permission_error": "更新时权限错误。",
     "update_permission_error_no_write_access": "没有写入权限以更新G3M于：{path}\n\n请手动下载更新或使用管理员/sudo权限运行G3M。",

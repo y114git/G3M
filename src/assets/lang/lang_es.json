@@ -806,6 +806,7 @@
     "invalid_update_url": "El enlace de actualización no lleva a una versión de G3M.",
     "damaged_update": "La descarga está incompleta o dañada. Vuelve a intentarlo.",
     "update_replace_failed": "G3M no pudo reemplazar sus archivos. Se ha reiniciado la versión anterior.",
+    "update_restore_failed": "G3M no pudo restaurar la versión anterior. Hay una copia que funciona aquí: {path}",
     "update_start_failed": "La nueva versión no se pudo iniciar. G3M ha reiniciado la versión anterior.",
     "update_permission_error": "Error de permisos durante actualización.",
     "update_permission_error_no_write_access": "Sin permiso de escritura para actualizar el G3M en: {path}\n\nPor favor, descarga la actualización manualmente o ejecuta el G3M con privilegios de administrador/sudo.",
