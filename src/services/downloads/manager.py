@@ -9,6 +9,7 @@ import threading
 import time
 import uuid
 
+from PyQt6 import sip
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from models.download_models import (
@@ -641,9 +642,21 @@ class DownloadsManager(QObject):
             or record.id == self._auto_manual_active
         ):
             return
+        if self._auto_manual_active or self._installing_with_worker():
+            # Installs write into the same mods folder, so the dialog waits for its turn.
+            QTimer.singleShot(500, lambda: self.action_continue_setup(record_id, parent_widget))
+            return
         if record.id in self._auto_manual_queue:
             self._auto_manual_queue.remove(record.id)
-        self._open_manual_install_dialog(record, parent_widget)
+        if parent_widget is not None and sip.isdeleted(parent_widget):
+            parent_widget = None  # the window that asked was closed while waiting
+        self._auto_manual_active = record.id
+        try:
+            self._open_manual_install_dialog(record, parent_widget)
+        finally:
+            self._auto_manual_active = None
+            if self._auto_manual_queue:
+                QTimer.singleShot(0, self._next_auto_manual)
 
     def _next_auto_manual(self) -> None:
         """Try the queued downloads one at a time; a mod that cannot set itself up stays in Needs manual install."""

@@ -500,3 +500,26 @@ def test_manual_setup_that_cannot_start_tells_the_user_and_keeps_the_record(tmp_
     assert stored is not None
     assert stored.use_status == UseStatus.NEEDS_MANUAL
     assert stored.error_message
+
+
+def test_continue_setup_waits_for_a_running_install(tmp_path, qapp, monkeypatch):
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+    record = DownloadRecord(id="second", display_name="Mod", use_status=UseStatus.NEEDS_MANUAL)
+    manager.store.add(record)
+    active = []
+    opened = Mock(side_effect=lambda *_args: active.append(manager._auto_manual_active))
+    later = []
+    monkeypatch.setattr(manager, "_open_manual_install_dialog", opened)
+    monkeypatch.setattr("services.downloads.manager.QTimer.singleShot", lambda _ms, call: later.append(call))
+    manager._auto_manual_active = "first"
+    manager._auto_manual_queue.append("second")
+
+    manager.action_continue_setup("second")
+
+    opened.assert_not_called()
+    assert manager._auto_manual_queue == ["second"]
+    manager._auto_manual_active = None
+    later.pop()()
+    assert active == ["second"]
+    assert manager._auto_manual_active is None
+    assert manager._auto_manual_queue == []

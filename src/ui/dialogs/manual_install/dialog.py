@@ -184,6 +184,7 @@ class ManualModInstallDialog(DynamicDialog):
         self._metadata_initial_name = ""
         self._assignments: dict[str, dict] = {}
         self._touched: set[str] = set()
+        self._default_info: set[str] = set()
         self._items: dict[str, QTreeWidgetItem] = {}
         self.source_file_path = source_file_path
         self.initial_game_type = initial_game_type
@@ -604,7 +605,8 @@ class ManualModInstallDialog(DynamicDialog):
             if docs_as_info and is_documentation_file(relative, current_game):
                 if relative not in self._assignments:
                     self._assign(relative, {"type": "info"})
-            elif self._assignments.get(relative) == {"type": "info"}:
+                    self._default_info.add(relative)
+            elif relative in self._default_info:
                 self._assign(relative, {})
                 self._assignments.pop(relative)
 
@@ -757,6 +759,8 @@ class ManualModInstallDialog(DynamicDialog):
                 entry.get("type") != "info" or relative not in self._assignments
             ):
                 self._assign(relative, entry)
+                if entry.get("type") == "info":
+                    self._default_info.add(relative)
         self._detection_error = error
         self._stop_detection()
         self._update_summary()
@@ -801,6 +805,7 @@ class ManualModInstallDialog(DynamicDialog):
 
     def _assign(self, relative: str, entry: dict) -> None:
         self._assignments[relative] = dict(entry)
+        self._default_info.discard(relative)
         item = self._items[relative]
         with QSignalBlocker(self.sources):
             action = entry.get("type")

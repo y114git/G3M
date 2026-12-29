@@ -29,6 +29,7 @@ def test_manual_import_batch_flattens_single_enclosing_directory(matching_child)
 
     vars(controller)["_materialize_local_import"] = materialize
     controller._show_manual_import_batch(["mod.zip"])
+    assert captured["source_file_path"] == "mod.zip"  # names the mod, not the temp folder
 
     prepared = captured["prepared_path"]
     prepared_path = Path(prepared) / "0001"

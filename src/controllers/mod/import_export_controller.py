@@ -651,7 +651,7 @@ class ModImportExportController:
                 error_text=tr("errors.invalid_mod_format"),
                 informative_text=tr("dialogs.manual_install_available"),
                 prepared_path=temp_dir,
-                source_file_path=None,
+                source_file_path=file_paths[0],
                 temp_dir=temp_dir,
             )
         except Exception as error:

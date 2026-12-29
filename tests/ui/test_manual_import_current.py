@@ -1715,3 +1715,21 @@ def test_status_says_when_a_destination_is_missing_and_when_to_save(qtbot, manua
     assert dialog.status_label.text() == tr("ui.manual_install_no_game_changes")
     assert dialog.save_button.isEnabled()
     assert dialog.save_button.text() == tr("ui.manual_install_save")
+
+
+def test_a_chosen_info_document_survives_game_changes(qtbot, manual_parent, tmp_path):
+    manual_parent.app_state.local_config["manual_install_docs_as_info"] = False
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    (prepared / "notes.txt").write_text("notes", encoding="utf-8")
+    dialog = ManualModInstallDialog(manual_parent, str(prepared), initial_game_type="deltarune")
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._detection_thread is None)
+    dialog.sources.setCurrentItem(dialog._items["notes.txt"])
+    dialog._set_selected_action(dialog.action_combo.findData("info"))
+
+    for game in ("frickbears3", "deltarune"):
+        dialog.game_combo.setCurrentIndex(dialog.game_combo.findData(game))
+        qtbot.waitUntil(lambda: dialog._detection_thread is None)
+
+        assert dialog._items["notes.txt"].text(1) == tr("ui.manual_install_info")
