@@ -6,9 +6,11 @@ import os
 import platform
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
+import uuid
 from pathlib import Path
 from subprocess import DEVNULL, Popen, run
 from urllib.parse import urljoin, urlsplit
@@ -232,17 +234,8 @@ class UpdateChecker(QObject):
                 r"/y114git/G3M/releases/download/[a-zA-Z0-9][\w.-]*/G3M-[\w.-]+\.zip",
                 address.path,
             )
-            asset = (
-                hop
-                and address.netloc
-                in {
-                    "release-assets.githubusercontent.com",
-                    "objects.githubusercontent.com",
-                }
-                and re.fullmatch(
-                    r"/github-production-release-asset/1037353461/[\w-]+", address.path
-                )
-            )
+            # GitHub has moved its asset hosts before, so only the domain is fixed.
+            asset = hop and (address.hostname or "").endswith(".githubusercontent.com")
             if address.scheme != "https" or not (release or asset):
                 raise AppError("errors.invalid_update_url")
             response = session.get(url, stream=True, timeout=60, allow_redirects=False)
@@ -330,20 +323,15 @@ class UpdateChecker(QObject):
         except PermissionError as exc:
             raise AppError("errors.permission_denied", path=archive_path) from exc
 
-    def _launch_windows_update(
-        self, target: Path, extracted: Path, installed: bool, version: str
-    ):
+    def _launch_windows_update(self, target: Path, extracted: Path, installed: bool):
         if installed:
-            if not re.fullmatch(r"[vV]?\d[\w.-]*", version):
-                raise AppError("errors.invalid_update_url")
-            payload = (
-                extracted
-                / f"G3M_setup_{version.lstrip('vV')}_{self._normalize_architecture(ARCH)}.exe"
+            payload = next(
+                extracted.glob("G3M_setup_*.exe"), extracted / "G3M_setup.exe"
             )
             action = """
     $argsList = '/SILENT /NORESTART /DIR="' + [IO.Path]::GetDirectoryName($target) + '"'
+    [IO.File]::Copy($target, $backup)
     if ($writable) {
-        [IO.File]::Copy($target, $backup)
         $argsList += ' /CURRENTUSER /G3MUPDATE=1'
         $setup = Start-Process -FilePath $payload -ArgumentList $argsList -Wait -PassThru
     } else {
@@ -371,7 +359,9 @@ class UpdateChecker(QObject):
 $ErrorActionPreference = 'Stop'
 $target = $env:G3M_TARGET
 $payload = $env:G3M_PAYLOAD
-$backup = [IO.Path]::Combine($env:G3M_STAGE, 'original')
+$previous = [IO.Path]::Combine($env:G3M_STAGE, 'previous')
+$backup = [IO.Path]::Combine($previous, [IO.Path]::GetFileName($target))
+[void][IO.Directory]::CreateDirectory($previous)
 $writable = [IO.Path]::GetDirectoryName($env:G3M_STAGE) -eq [IO.Path]::GetDirectoryName($target)
 Wait-Process -Id $env:G3M_PID -ErrorAction SilentlyContinue
 $failure = 'replace'
@@ -381,11 +371,20 @@ try {
             + """
     $failure = 'start'
     $child = Start-Process -FilePath $target -PassThru
-    if ($child.WaitForExit(3000) -and $child.ExitCode -ne 0) { throw 'Startup failed' }
+    if ($child.WaitForExit(30000) -and $child.ExitCode -ne 0) { throw 'Startup failed' }
 } catch {
     $env:G3M_UPDATE_FAILED = $failure
     if ([IO.File]::Exists($backup)) {
-        [IO.File]::Copy($backup, $target, $true)
+        try {
+            [IO.File]::Copy($backup, $target, $true)
+        } catch {
+            # A protected install needs a second approval, only when the new version is in place.
+            if ($failure -eq 'start') {
+                $copy = '"{0}" "{1}" "{2}" /IS /IT /R:5 /W:1' -f $previous,
+                    [IO.Path]::GetDirectoryName($target), [IO.Path]::GetFileName($target)
+                try { Start-Process -FilePath robocopy.exe -ArgumentList $copy -Verb RunAs -Wait } catch {}
+            }
+        }
     }
     Start-Process -FilePath $target
 }
@@ -419,6 +418,7 @@ Remove-Item -LiteralPath $env:G3M_STAGE -Recurse -Force
             stdin=DEVNULL,
             stdout=DEVNULL,
             stderr=DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
 
     @staticmethod
@@ -436,7 +436,10 @@ if mv "$target" "$backup"; then
     if mv "$payload" "$target"; then
         "$target$binary" &
         child=$!
-        sleep 3
+        for _ in $(seq 60); do
+            kill -0 "$child" 2>/dev/null || break
+            sleep 0.5
+        done
         if kill -0 "$child" 2>/dev/null || wait "$child"; then
             rm -rf "$stage"
             exit 0
@@ -511,7 +514,10 @@ exec "$target$binary"
                     path=str(target.parent),
                 )
             try:
-                stage = Path(tempfile.mkdtemp(prefix="g3m-update-", dir=target.parent))
+                # Not mkdtemp: on Windows its private permissions would stay on the new G3M.exe.
+                folder = target.parent / f"g3m-update-{uuid.uuid4().hex[:8]}"
+                folder.mkdir()
+                stage = folder
             except PermissionError:
                 if not installed:
                     raise
@@ -523,9 +529,7 @@ exec "$target$binary"
             extracted = stage / "extracted"
             self._extract_archive(system, archive, str(extracted))
             if system == "Windows":
-                process = self._launch_windows_update(
-                    target, extracted, installed, update_info["version"]
-                )
+                process = self._launch_windows_update(target, extracted, installed)
             else:
                 process = self._launch_unix_update(target, extracted, system)
             launched = True

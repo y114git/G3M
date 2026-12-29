@@ -4,7 +4,9 @@ import logging
 import ntpath
 import os
 import re
+import shutil
 import sys
+import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -531,6 +533,10 @@ def cleanup_old_updater_files():
             from utils.file_utils import safe_rmtree
 
             safe_rmtree(backup_path)
+        # Closing G3M during a download leaves its staging folder. A fresh one may still be in use.
+        for stage in Path(replace_target).parent.glob("g3m-update-*"):
+            if (stage / "update.zip").is_file() and time.time() - stage.stat().st_mtime > 86400:
+                shutil.rmtree(stage, ignore_errors=True)
     except Exception as e:
         logger.debug(f"cleanup_old_updater_files: failed: {e}")
 

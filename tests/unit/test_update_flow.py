@@ -19,6 +19,7 @@ import requests
 from config.config import APP_VERSION
 from models.exceptions import AppError
 from services import updatecheck_service as updates
+from utils import path_utils
 from utils.path_utils import version_sort_key
 
 
@@ -431,7 +432,7 @@ def test_failed_download_cleans_stage(
     monkeypatch.setattr(sys, "executable", str(tmp_path / "G3M"))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     if failure == "redirect":
-        fake_release.location = ASSET.replace("1037353461", "42")
+        fake_release.location = ASSET.replace("githubusercontent.com", "example.org")
     if failure == "short":
         fake_release.length = 5
     extra = (
@@ -464,6 +465,46 @@ def test_permission_checked_before_download(checker, tmp_path, monkeypatch, syst
     checker._download_archive.assert_not_called()
 
 
+def test_stage_next_to_the_program_inherits_its_permissions(
+    checker, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "G3M.exe"))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(checker, "_windows_installed", lambda _: False)
+    seen = []
+
+    def download(_info, folder):
+        if os.name == "nt":
+            seen.append(subprocess.check_output(["icacls", folder], errors="replace"))
+        else:
+            seen.append(Path(folder).stat().st_mode & 0o777)
+        raise AppError("errors.damaged_update")
+
+    monkeypatch.setattr(checker, "_download_archive", download)
+    checker._update_worker({"version": "9.9.9"})
+    if os.name == "nt":
+        assert "(I)" in seen[0]
+    else:
+        assert seen[0] & 0o055 == 0o055
+    assert not list(tmp_path.iterdir())
+
+
+def test_only_old_abandoned_stages_are_removed(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "G3M.exe"))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(path_utils, "CURRENT_PLATFORM", "Linux")
+    old, fresh, unrelated = (tmp_path / f"g3m-update-{name}" for name in "abc")
+    for folder in (old, fresh, unrelated):
+        folder.mkdir()
+    for folder in (old, fresh):
+        (folder / "update.zip").touch()
+    for folder in (old, unrelated):
+        os.utime(folder, (0, 0))
+    path_utils.cleanup_old_updater_files()
+    assert not old.exists()
+    assert fresh.exists() and unrelated.exists()
+
+
 @pytest.mark.parametrize("installed", [True, False])
 def test_windows_helper_keeps_install_kind(checker, tmp_path, monkeypatch, installed):
     monkeypatch.setattr(updates, "ARCH", "AMD64")
@@ -476,11 +517,11 @@ def test_windows_helper_keeps_install_kind(checker, tmp_path, monkeypatch, insta
     payload = extracted / ("G3M_setup_9.9.9_x86_64.exe" if installed else "G3M.exe")
     payload.touch()
     with pytest.raises(AppError):
-        checker._launch_windows_update(target, extracted, not installed, "9.9.9")
-    checker._launch_windows_update(target, extracted, installed, "9.9.9")
+        checker._launch_windows_update(target, extracted, not installed)
+    checker._launch_windows_update(target, extracted, installed)
     script = launch.call_args.args[0][-1]
     assert launch.call_args.kwargs["env"]["G3M_TARGET"] == str(target)
-    assert ("-Verb RunAs" in script) == installed
+    assert ("-Verb RunAs -Wait -PassThru" in script) == installed
     assert ("/SILENT /NORESTART /DIR=" in script) == installed
     assert ("[IO.File]::Replace" in script) != installed
     assert "Wait-Process" in script
@@ -552,6 +593,8 @@ class App {
         if (args.Length > 0) {
             File.WriteAllLines(path + ".args", args);
             File.Copy(path + ".new", path, true);
+            if (Environment.GetEnvironmentVariable("LOCK_TARGET") == "1")
+                File.SetAttributes(path, FileAttributes.ReadOnly);
             return Environment.GetEnvironmentVariable("FAIL_SETUP") == "1" ? 1 : 0;
         }
         string failure = Environment.GetEnvironmentVariable("G3M_UPDATE_FAILED");
@@ -585,18 +628,29 @@ class App {
 @pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell")
 @pytest.mark.parametrize(
     ("installed", "failure"),
-    [(True, ""), (False, ""), (True, "replace"), (True, "start"), (False, "start")],
+    [
+        (True, ""),
+        (False, ""),
+        (True, "replace"),
+        (True, "start"),
+        (False, "start"),
+        (True, "protected"),
+    ],
 )
 def test_windows_swap_in_custom_folder(
     checker, tmp_path, monkeypatch, dummy_programs, installed, failure, qtbot
 ):
     from zipfile import ZipFile
 
-    target = tmp_path / "custom & 'æ' %TEMP% 你好" / "G3M.exe"
+    target = tmp_path / "custom [1] & 'æ' %TEMP% 你好" / "G3M.exe"
     target.parent.mkdir()
     shutil.copyfile(dummy_programs / "OLD.exe", target)
     shutil.copyfile(dummy_programs / "NEW.exe", str(target) + ".new")
-    stage = target.parent / "stage"
+    protected = failure == "protected"
+    if protected:
+        failure = "start"
+    # A protected install keeps its stage elsewhere.
+    stage = (tmp_path if protected else target.parent) / "stage"
     stage.mkdir()
     archive = stage / "update.zip"
     with ZipFile(archive, "w") as release:
@@ -609,13 +663,15 @@ def test_windows_swap_in_custom_folder(
     launch = Mock()
     monkeypatch.setattr(updates, "Popen", launch)
     monkeypatch.setattr(updates, "ARCH", "AMD64")
-    checker._launch_windows_update(target, extracted, installed, "9.9.9")
+    checker._launch_windows_update(target, extracted, installed)
     command = launch.call_args.args[0]
     env = launch.call_args.kwargs["env"]
     env["G3M_PID"] = "99999999"
     env["FAIL_SETUP"] = str(int(failure == "replace"))
     env["FAIL_START"] = str(int(failure == "start"))
-    command[-1] = command[-1].replace("-Verb RunAs", "-Verb Invalid")
+    env["LOCK_TARGET"] = str(int(protected))
+    # Never elevate: a protected install runs unelevated here, the rest must not reach RunAs.
+    command[-1] = command[-1].replace("-Verb RunAs", "" if protected else "-Verb Invalid")
     subprocess.run(command, cwd=tmp_path, env=env, check=True, timeout=60)
     assert not stage.exists()
     if installed:
@@ -623,8 +679,7 @@ def test_windows_swap_in_custom_folder(
             "/SILENT",
             "/NORESTART",
             f"/DIR={target.parent}",
-            "/CURRENTUSER",
-            "/G3MUPDATE=1",
+            *([] if protected else ["/CURRENTUSER", "/G3MUPDATE=1"]),
         ]
     if failure:
         assert target.read_bytes() == (dummy_programs / "OLD.exe").read_bytes()
@@ -633,4 +688,6 @@ def test_windows_swap_in_custom_folder(
             lambda: restored.exists() and restored.read_text() == failure, timeout=10000
         )
     else:
+        assert target.read_bytes() == (dummy_programs / "NEW.exe").read_bytes()
+        assert not Path(str(target) + ".old").exists()
         assert Path(str(target) + ".started").read_text(encoding="utf-8") == str(target)
