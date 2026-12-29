@@ -471,6 +471,10 @@ def test_stage_next_to_the_program_inherits_its_permissions(
     monkeypatch.setattr(sys, "executable", str(tmp_path / "G3M.exe"))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(checker, "_windows_installed", lambda _: False)
+    if os.name != "nt":
+        monkeypatch.setattr(updates.platform, "system", lambda: "Linux")
+    control = tmp_path / "control"
+    control.mkdir()
     seen = []
 
     def download(_info, folder):
@@ -485,8 +489,8 @@ def test_stage_next_to_the_program_inherits_its_permissions(
     if os.name == "nt":
         assert "(I)" in seen[0]
     else:
-        assert seen[0] & 0o055 == 0o055
-    assert not list(tmp_path.iterdir())
+        assert seen[0] == control.stat().st_mode & 0o777
+    assert list(tmp_path.iterdir()) == [control]
 
 
 def test_only_old_abandoned_stages_are_removed(tmp_path, monkeypatch):

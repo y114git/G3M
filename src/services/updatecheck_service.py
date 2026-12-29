@@ -382,7 +382,7 @@ try {
             if ($failure -eq 'start') {
                 $copy = '"{0}" "{1}" "{2}" /IS /IT /R:5 /W:1' -f $previous,
                     [IO.Path]::GetDirectoryName($target), [IO.Path]::GetFileName($target)
-                try { Start-Process -FilePath robocopy.exe -ArgumentList $copy -Verb RunAs -Wait } catch {}
+                try { Start-Process -FilePath ([IO.Path]::Combine([Environment]::SystemDirectory, 'robocopy.exe')) -ArgumentList $copy -Verb RunAs -Wait } catch {}
             }
         }
     }
