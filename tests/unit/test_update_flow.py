@@ -275,6 +275,28 @@ RELEASE = (
 ASSET = "https://release-assets.githubusercontent.com/github-production-release-asset/1037353461/abc-123"
 
 
+@pytest.mark.parametrize(
+    ("stable", "beta", "beta_enabled", "expected"),
+    [
+        ("9.9.9", "2.1.4", True, "9.9.9"),
+        ("9.9.8", "9.9.9-beta.1", True, "9.9.9-beta.1"),
+        ("9.9.9", "9.9.9-beta.1", True, "9.9.9"),
+        ("9.9.8", "9.9.9-beta.1", False, "9.9.8"),
+    ],
+)
+def test_beta_updates_also_offer_a_newer_stable_release(
+    app_state, monkeypatch, stable, beta, beta_enabled, expected
+):
+    app_state.global_settings = {
+        key: {"version": version, "urls": {"linux-x86_64": "https://example.com/g3m.zip"}}
+        for key, version in (("launcher_files", stable), ("launcher_beta_files", beta))
+    }
+    monkeypatch.setattr(updates, "ARCH", "x86_64")
+    checker = updates.UpdateChecker(app_state=app_state, feedback_service=Mock())
+
+    assert checker.get_update_info(system="Linux", beta_enabled=beta_enabled)["version"] == expected
+
+
 def test_version_order():
     assert version_sort_key("V3.4.9") == version_sort_key("3.4.9+build")
     versions = ["3.4.8", "v3.4.9-beta.2", "3.4.9-beta.10", "3.4.9", "3.4.10"]

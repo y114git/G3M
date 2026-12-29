@@ -122,8 +122,19 @@ class UpdateChecker(QObject):
             beta_enabled = self.app_state.local_config.get(
                 "beta_updates_enabled", False
             )
-        launcher_files_key = "launcher_beta_files" if beta_enabled else "launcher_files"
-        launcher_files = self.app_state.global_settings.get(launcher_files_key)
+        launcher_files = self.app_state.global_settings.get("launcher_files")
+        beta_files = self.app_state.global_settings.get("launcher_beta_files")
+        # A newer stable release also reaches the people who take betas.
+        if (
+            beta_enabled
+            and isinstance(beta_files, dict)
+            and (
+                not isinstance(launcher_files, dict)
+                or version_sort_key(str(beta_files.get("version", "")).strip())
+                > version_sort_key(str(launcher_files.get("version", "")).strip())
+            )
+        ):
+            launcher_files = beta_files
         self.awaiting_settings = not isinstance(launcher_files, dict)
         if not isinstance(launcher_files, dict):
             self._safe_update_status(

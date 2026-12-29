@@ -1,7 +1,7 @@
 ### Version 3.4.9 — Unreleased
 
 - On Windows, portable copies update in their own folder without asking for administrator rights. Setup keeps the install folder and shortcut options.
-- G3M checks the download before installing it. On Linux and macOS, a failed update restarts the previous version.
+- G3M checks the download before installing it. When the new version cannot start, the previous one is put back and started.
 - You can skip a version, turn off automatic update checks or check for updates in **Settings**. G3M now offers the stable release to users of its beta.
 - **Manual Install** shows which files still need a destination and tells you when the mod is saved.
 - **Manual Install** no longer treats FRICKBEARS3 skin and guard data as readme files.
