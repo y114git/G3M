@@ -78,6 +78,7 @@ from utils.mod.config import (
     MOD_CONFIG_MAX_DISPLAY_CHARS,
     MOD_CONFIG_VERSION,
     is_direct_absolute_path,
+    load_mod_config,
     validate_mod_config,
 )
 from utils.mod.operation_plan import (
@@ -185,6 +186,7 @@ class ManualModInstallDialog(DynamicDialog):
         self._assignments: dict[str, dict] = {}
         self._touched: set[str] = set()
         self._default_info: set[str] = set()
+        self._matched: set[str] = set()
         self._items: dict[str, QTreeWidgetItem] = {}
         self.source_file_path = source_file_path
         self.initial_game_type = initial_game_type
@@ -690,7 +692,7 @@ class ManualModInstallDialog(DynamicDialog):
                     self.game_combo.setCurrentIndex(index)
                 self._sync_doc_defaults()
                 self.relocalize_ui()
-                self._start_detection()
+                self._start_detection(keep_edits=True)
                 return
         self.relocalize_ui()
         if not self._detection_thread and not self._detection_error and not getattr(self, "_validation_failed", False):
@@ -720,9 +722,14 @@ class ManualModInstallDialog(DynamicDialog):
             runtime=resolve_execution_runtime(executable),
         )
 
-    def _start_detection(self) -> None:
+    def _start_detection(self, *, keep_edits: bool = False) -> None:
         self._stop_detection()
-        self._touched.clear()
+        if not keep_edits:
+            self._touched.clear()
+        # Matches belong to the game they were found for.
+        for relative in self._matched - self._default_info:
+            self._assign(relative, {})
+            del self._assignments[relative]
         self._update_summary()
         self._resume_detection()
 
@@ -759,6 +766,7 @@ class ManualModInstallDialog(DynamicDialog):
                 entry.get("type") != "info" or relative not in self._assignments
             ):
                 self._assign(relative, entry)
+                self._matched.add(relative)
                 if entry.get("type") == "info":
                     self._default_info.add(relative)
         self._detection_error = error
@@ -806,6 +814,7 @@ class ManualModInstallDialog(DynamicDialog):
     def _assign(self, relative: str, entry: dict) -> None:
         self._assignments[relative] = dict(entry)
         self._default_info.discard(relative)
+        self._matched.discard(relative)
         item = self._items[relative]
         with QSignalBlocker(self.sources):
             action = entry.get("type")
@@ -1267,10 +1276,7 @@ class ManualModInstallDialog(DynamicDialog):
                 self._show_errors()
                 self.status_label.set_localized_text("ui.manual_install_invalid", details="\n".join(messages[:3]))
             elif getattr(self, "_validation_failed", False):
-                if any(not self._configured(relative) for relative in self._source_nodes):
-                    self._update_guidance_status()
-                else:
-                    self.status_label.clear()
+                self._update_guidance_status()
             self._validation_failed = not valid
             return valid
 
@@ -1362,12 +1368,16 @@ class ManualModInstallDialog(DynamicDialog):
         from ui.dialogs.mod_editor.dialog import ModEditorDialog
 
         payload = dict(config, folder_path=str(folder))
-        return (
+        accepted = (
             ModEditorDialog(
                 self.parentWidget() or self, is_creating=False, mod_data=payload
             ).exec()
             == QDialog.DialogCode.Accepted
         )
+        path = folder / "mod_config.json"
+        if accepted and path.is_file():  # the editor can also delete the mod
+            self.saved_config = load_mod_config(path)
+        return accepted
 
     def _on_finish(self, *, configure: bool = False) -> None:
         if self._metadata_thread or self._save_thread or self._checking_save:

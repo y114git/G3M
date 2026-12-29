@@ -260,8 +260,8 @@ class UseWorker(ManagedQThread):
             "game": self._metadata.get("game"),
         }
         metadata.update(GameBananaAPI().get_install_metadata(metadata))
-        if not metadata.get("game"):
-            metadata["game"] = self._gamebanana_game()
+        if not metadata.get("game") and (game := self._gamebanana_game()):
+            metadata["game"] = game
         for key in (
             "game",
             "name",
@@ -449,7 +449,7 @@ class UseWorker(ManagedQThread):
             lambda: self._cancelled,
         )
 
-    def _gamebanana_game(self) -> str:
+    def _gamebanana_game(self) -> str | None:
         """The game id of the GameBanana game this download is listed under."""
         from models.game_modes import get_gamebanana_reverse_map
 
@@ -458,7 +458,7 @@ class UseWorker(ManagedQThread):
         except Exception:
             logger.warning("UseWorker: could not look up the GameBanana game of the download", exc_info=True)
             game_id = None
-        return get_gamebanana_reverse_map().get(game_id or 0, "deltarune")
+        return get_gamebanana_reverse_map().get(game_id or 0)
 
     def _gamebanana_game_id(self) -> int | None:
         """The GameBanana game this download came from, when it came from GameBanana."""

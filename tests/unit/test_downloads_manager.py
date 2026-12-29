@@ -15,7 +15,7 @@ from models.download_models import (
     TargetKind,
     UseStatus,
 )
-from services.downloads.manager import DownloadsManager
+from services.downloads.manager import DownloadsManager, _safe_filename
 
 
 def test_manual_setup_metadata_includes_the_game_version(tmp_path):
@@ -547,4 +547,13 @@ def test_removing_or_cancelling_a_record_ends_its_wait(tmp_path, qapp, monkeypat
     later.pop()()
 
     opened.assert_not_called()
+    assert ending == "delete" or not record.waiting_for_install
     assert not later
+
+
+def test_a_long_file_name_keeps_its_extension():
+    name = "my_very_long_frickbears3_custom_music_replacement_track_version_two_final_mix.ogg"
+
+    assert _safe_filename(name) == name[:76] + ".ogg"
+    assert _safe_filename("a" * 90) == "a" * 80
+    assert _safe_filename("skin?.win") == "skin_.win"

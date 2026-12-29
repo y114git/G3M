@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -355,7 +356,7 @@ def test_successful_validation_preserves_status_and_clears_corrected_errors(qtbo
     assert not dialog._validate()
     dialog.name_edit.setText(original_name)
     assert dialog._validate()
-    assert dialog.status_label.text() == ""
+    assert dialog.status_label.text() == tr("ui.manual_install_no_game_changes")
 
 
 def test_manual_import_can_close_during_metadata_request(qtbot, manual_parent, tmp_path, monkeypatch):
@@ -1733,3 +1734,62 @@ def test_a_chosen_info_document_survives_game_changes(qtbot, manual_parent, tmp_
         qtbot.waitUntil(lambda: dialog._detection_thread is None)
 
         assert dialog._items["notes.txt"].text(1) == tr("ui.manual_install_info")
+
+
+def test_late_metadata_switches_the_game_and_redoes_only_untouched_matches(
+    qtbot, manual_parent, tmp_path, monkeypatch
+):
+    gate = threading.Event()
+
+    def fetch(*_args, **_kwargs):
+        assert gate.wait(5)
+        return {"game": "frickbears3"}
+
+    monkeypatch.setattr(GameBananaAPI, "get_install_metadata", fetch)
+    game = tmp_path / "deltarune"
+    game.mkdir()
+    (game / "icon.png").write_bytes(b"old")
+    (game / "other.png").write_bytes(b"old")
+    deltarune = get_game("deltarune")
+    assert deltarune is not None
+    deltarune.set_game_path(manual_parent.app_state.local_config, str(game))
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    (prepared / "icon.png").write_bytes(b"new")
+    (prepared / "mine.png").write_bytes(b"new")
+    dialog = ManualModInstallDialog(manual_parent, str(prepared), {"mod_id": 42})
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._detection_thread is None)
+    assert dialog._items["icon.png"].text(2)
+    dialog._items["mine.png"].setText(2, str(game / "other.png"))
+    mine = dialog._items["mine.png"].text(2)
+
+    gate.set()
+    qtbot.waitUntil(lambda: dialog._metadata_thread is None and dialog._detection_thread is None)
+
+    assert dialog.game_combo.currentData() == "frickbears3"
+    assert dialog._items["icon.png"].text(2) == ""
+    assert dialog._items["mine.png"].text(2) == mine
+
+
+def test_the_saved_config_follows_the_editor(qtbot, manual_parent, tmp_path, monkeypatch):
+    class Editor:
+        def __init__(self, *_args, mod_data, **_kwargs) -> None:
+            self.path = Path(mod_data["folder_path"]) / "mod_config.json"
+
+        def exec(self):
+            self.path.write_text(json.dumps(renamed), encoding="utf-8")
+            return QDialog.DialogCode.Accepted
+
+    (tmp_path / "prepared").mkdir()
+    (tmp_path / "prepared" / "README.md").write_text("Guide", encoding="utf-8")
+    dialog = ManualModInstallDialog(manual_parent, str(tmp_path / "prepared"))
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._detection_thread is None)
+    _config, folder = _save_import(dialog, qtbot, monkeypatch)
+    renamed = dict(_config, name="Renamed")
+    monkeypatch.setattr("ui.dialogs.mod_editor.dialog.ModEditorDialog", Editor)
+
+    dialog._open_editor(dialog.saved_config, folder)
+
+    assert dialog.saved_config["name"] == "Renamed"

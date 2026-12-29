@@ -28,10 +28,13 @@ from utils.time_utils import utc_now_iso
 logger = logging.getLogger(__name__)
 
 _SAFE_RE = re.compile(r"[^\w\-. ]+")
+_EXTENSION_RE = re.compile(r"\.[A-Za-z0-9]{1,10}$")
 
 
 def _safe_filename(name: str) -> str:
-    return _SAFE_RE.sub("_", name)[:80] or "file"
+    safe = _SAFE_RE.sub("_", name)
+    extension = match.group() if (match := _EXTENSION_RE.search(safe)) else ""
+    return safe[: 80 - len(extension)] + extension if len(safe) > 80 else safe or "file"
 
 
 def _cleanup_worker(worker):
@@ -588,6 +591,7 @@ class DownloadsManager(QObject):
         self._progress_emit_state.pop(record_id, None)
         record.download_status = DownloadStatus.CANCELLED
         record.use_status = UseStatus.CANCELLED
+        record.waiting_for_install = False
         record.file_exists = False
         record.finished_at = utc_now_iso()
         self._store.update(record)

@@ -344,3 +344,14 @@ def test_gamebanana_metadata_maps_tags_without_duplicates():
     UseWorker._apply_gb_metadata(config, {"tags": ["Software Used", "Translation", "Medibang", "textedit"]})
 
     assert config["tags"] == ["gameplay", "other", "textedit"]
+
+
+@pytest.mark.parametrize("game_id", [None, 999999])
+def test_an_unknown_gamebanana_game_stays_unknown(monkeypatch, game_id):
+    api = "adapters.gamebanana_adapter.GameBananaAPI."
+    monkeypatch.setattr(api + "get_mod_profile_page", lambda *args, **kwargs: None)
+    monkeypatch.setattr(api + "get_mod_game_id", lambda *args, **kwargs: game_id)
+    worker = UseWorker("id", "mod.zip", TargetKind.MOD, "mods", metadata={"gb_mod_id": 7})
+
+    assert not worker._build_gb_metadata().get("game")
+    assert not worker._metadata.get("game")
