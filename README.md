@@ -30,7 +30,7 @@
   ·
   <a href="https://discord.gg/2MFdvFfD9a">Discord</a>
   ·
-  <a href="https://t.me/y_maintg">Telegram</a>
+  <a href="https://t.me/y_hometg">Telegram</a>
 </p>
 
 <p align="center">

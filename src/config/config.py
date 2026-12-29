@@ -43,7 +43,7 @@ CLOUD_FUNCTIONS_BASE_URL = os.getenv("CLOUD_FUNCTIONS_BASE_URL", "")
 DRP_CLIENT_ID = os.getenv("DRP_CLIENT_ID", "")
 SOCIAL_LINKS = {
     "boosty": "https://boosty.to/y114",
-    "telegram": "https://t.me/y_maintg",
+    "telegram": "https://t.me/y_hometg",
     "discord": "https://discord.gg/2MFdvFfD9a",
 }
 BROWSER_HEADERS = {
