@@ -22,7 +22,11 @@ SolidCompression=yes
 SetupIconFile={#AppIcon}
 WizardStyle=modern
 DisableDirPage=no
-UsePreviousAppDir=no
+UsePreviousAppDir=yes
+UsePreviousTasks=yes
+PrivilegesRequiredOverridesAllowed=commandline
+UsePreviousPrivileges=no
+Uninstallable=not IsFileUpdate
 WizardSmallImageFile={#AppSmallIcon}
 WizardImageFile={#AppWizardImage}
 OutputBaseFilename={#AppName}_setup_{#AppVersion}_{#AppArchitectureName}
@@ -46,13 +50,19 @@ Source: "..\\dist\\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppIcon}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\\{#AppName}"; Filename: "{app}\\{#AppExeName}"; IconFilename: "{app}\\icon.ico"
-Name: "{autodesktop}\\{#AppName}"; Filename: "{app}\\{#AppExeName}"; IconFilename: "{app}\\icon.ico"; Tasks: desktopicon
+Name: "{autoprograms}\\{#AppName}"; Filename: "{app}\\{#AppExeName}"; IconFilename: "{app}\\icon.ico"; Check: not IsFileUpdate
+Name: "{autodesktop}\\{#AppName}"; Filename: "{app}\\{#AppExeName}"; IconFilename: "{app}\\icon.ico"; Tasks: desktopicon; Check: not IsFileUpdate
 
 [Run]
 Filename: "{app}\\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent shellexec
 
 [Code]
+function IsFileUpdate(): Boolean;
+begin
+  { A writable installation already has its machine-wide shortcuts and uninstaller. }
+  Result := (not IsAdminInstallMode) and (ExpandConstant('{param:G3MUPDATE|0}') = '1');
+end;
+
 function InitializeSetup(): Boolean;
 var
   Win: TWindowsVersion;
