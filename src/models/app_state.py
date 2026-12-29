@@ -99,6 +99,7 @@ class AppState(QObject):
         self.pending_announce_check: bool = False
         self.network_session: Any | None = None
         self.global_settings_load_in_progress: bool = False
+        self.global_settings_callbacks: list = []
 
     def __setattr__(self, name: str, value: Any) -> None:
         reactive_attrs = getattr(type(self), "_reactive_attrs", None)
