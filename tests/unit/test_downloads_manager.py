@@ -1,6 +1,7 @@
 """Download coordinator terminal-state tests."""
 
 import json
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -470,3 +471,32 @@ def test_switching_profile_keeps_the_plugin_and_theme_targets(tmp_path) -> None:
     assert manager.mods_dir == str(tmp_path / "second")
     assert manager._plugin_install_service is plugin_install_service
     assert manager._themes_dir == str(tmp_path / "themes")
+
+
+def test_manual_setup_takes_a_download_that_is_not_an_archive(tmp_path):
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+    download = tmp_path / "0a1b__g2__skin.win"
+    download.write_bytes(b"payload")
+    record = DownloadRecord(id="raw", display_name="Skin", file_path=str(download), metadata={"gb_mod_id": 1})
+
+    temp_dir, content_path, _metadata, game = manager._extract_for_manual(record)
+
+    assert (Path(content_path) / "skin.win").read_bytes() == b"payload"
+    assert game is None
+    shutil.rmtree(temp_dir)
+
+
+def test_manual_setup_that_cannot_start_tells_the_user_and_keeps_the_record(tmp_path, monkeypatch):
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+    record = DownloadRecord(id="lost", display_name="Mod", file_path=str(tmp_path / "gone.zip"))
+    manager.store.add(record)
+    shown = Mock()
+    monkeypatch.setattr(manager, "_show_manual_setup_error", shown)
+
+    manager._open_manual_install_dialog(record)
+
+    shown.assert_called_once()
+    stored = manager.store.find("lost")
+    assert stored is not None
+    assert stored.use_status == UseStatus.NEEDS_MANUAL
+    assert stored.error_message

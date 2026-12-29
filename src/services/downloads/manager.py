@@ -193,6 +193,8 @@ class DownloadsManager(QObject):
             if e:
                 ext = e
                 break
+        if ext and safe_name.casefold().endswith(ext.casefold()):
+            safe_name = safe_name[: -len(ext)] or "file"
         target_path = os.path.join(
             # The generation keeps a stale worker's cleanup away from a retry's file.
             self._store.downloads_dir, f"{record.id}__g{generation}__{safe_name}{ext}"
@@ -430,6 +432,12 @@ class DownloadsManager(QObject):
             self.record_updated.emit(record)
             self._emit_badge()
             return
+        if (
+            isinstance(record.metadata, dict)
+            and record.metadata.get("name")
+            and record.display_name == f"GameBanana mod {record.metadata.get('gb_mod_id')}"
+        ):
+            record.display_name = str(record.metadata["name"])
         if needs_manual:
             record.use_status = UseStatus.NEEDS_MANUAL
             self._store.update(record)
@@ -631,9 +639,10 @@ class DownloadsManager(QObject):
             or record.target_kind != TargetKind.MOD
             or record.use_status != UseStatus.NEEDS_MANUAL
             or record.id == self._auto_manual_active
-            or record.id in self._auto_manual_queue
         ):
             return
+        if record.id in self._auto_manual_queue:
+            self._auto_manual_queue.remove(record.id)
         self._open_manual_install_dialog(record, parent_widget)
 
     def _next_auto_manual(self) -> None:
@@ -667,7 +676,7 @@ class DownloadsManager(QObject):
             installed = presenter.try_auto_install(
                 parent,
                 prepared_path=content_path,
-                source_file_path=record.file_path,
+                source_file_path=self._manual_source_name(record),
                 initial_game_type=game_type,
                 gamebanana_metadata=gb_metadata,
                 target_mods_dir=self._mod_target_dir(record),
@@ -677,24 +686,48 @@ class DownloadsManager(QObject):
         if installed:
             self._complete_manual_install(record)
 
+    @staticmethod
+    def _manual_source_name(record: DownloadRecord) -> str | None:
+        metadata = record.metadata if isinstance(record.metadata, dict) else {}
+        for candidate in (
+            metadata.get("file_name"),
+            record.source_file_path,
+            record.file_path,
+        ):
+            if isinstance(candidate, str) and candidate.strip():
+                base = os.path.basename(candidate.strip())
+                cleaned = re.sub(r"^[0-9a-f]+__g\d+__", "", base)
+                if cleaned:
+                    return cleaned
+        return record.file_path
+
     def _extract_for_manual(self, record: DownloadRecord) -> tuple[str, str, dict, str | None]:
         import tempfile
 
         from utils.archive_utils import extract_archive, unwrap_single_directory_chain
+        from utils.mod.archive import archive_format
 
-        if not record.file_path:
-            raise FileNotFoundError("Downloaded archive path is missing")
+        if not record.file_path or not os.path.isfile(record.file_path):
+            raise FileNotFoundError(record.file_path or "Downloaded archive path is missing")
         temp_dir = tempfile.mkdtemp(prefix="g3m_manual_")
         try:
-            extract_archive(record.file_path, temp_dir)
+            if archive_format(record.file_path) is None:
+                raw_name = self._manual_source_name(record) or os.path.basename(record.file_path)
+                clean_name = _safe_filename(os.path.basename(raw_name)).strip(". ") or "file"
+                shutil.copy2(record.file_path, os.path.join(temp_dir, clean_name))
+            else:
+                extract_archive(record.file_path, temp_dir)
             content_path = unwrap_single_directory_chain(temp_dir)
         except BaseException:
             shutil.rmtree(temp_dir, ignore_errors=True)
             raise
-        game_type = (record.metadata.get("game") or "deltarune") if record.metadata else None
+        metadata = record.metadata if isinstance(record.metadata, dict) else {}
+        raw_game = metadata.get("game")
+        game_type = str(raw_game).strip() if isinstance(raw_game, str) and raw_game.strip() else None
         return temp_dir, content_path, self._build_dialog_metadata(record), game_type
 
     def _complete_manual_install(self, record: DownloadRecord) -> None:
+        record.error_message = None
         self._remember_gamebanana_file(record)
         if self._store.find(record.id) is None:  # the user removed it while the install ran
             self.use_completed.emit()
@@ -713,78 +746,96 @@ class DownloadsManager(QObject):
         self.use_completed.emit()
 
     def _resolve_presenter_parent(self, parent_widget=None):
-        current = parent_widget or self.parent()
         visited: set[int] = set()
-        while current is not None and id(current) not in visited:
-            visited.add(id(current))
-            presenter = getattr(current, "pizza_oven_conversion_presenter", None)
-            if presenter is not None:
-                return current, presenter
-            next_parent = None
-            for attr_name in ("parentWidget", "parent"):
-                parent_getter = getattr(current, attr_name, None)
-                if not callable(parent_getter):
-                    continue
-                try:
-                    next_parent = parent_getter()
-                except Exception:
-                    next_parent = None
-                if next_parent is not None:
-                    break
-            current = next_parent
+        for start in (parent_widget, self.parent()):
+            current = start
+            while current is not None and id(current) not in visited:
+                visited.add(id(current))
+                presenter = getattr(current, "pizza_oven_conversion_presenter", None)
+                if presenter is not None:
+                    return current, presenter
+                next_parent = None
+                for attr_name in ("parentWidget", "parent"):
+                    parent_getter = getattr(current, attr_name, None)
+                    if not callable(parent_getter):
+                        continue
+                    try:
+                        next_parent = parent_getter()
+                    except Exception:
+                        next_parent = None
+                    if next_parent is not None:
+                        break
+                current = next_parent
         return parent_widget or self.parent(), None
 
+    @staticmethod
+    def _show_manual_setup_error(parent, error_text: str) -> None:
+        from PyQt6.QtWidgets import QMessageBox, QWidget
+
+        owner = parent if isinstance(parent, QWidget) else None
+        try:
+            QMessageBox.critical(
+                owner,
+                tr("errors.error"),
+                tr("errors.manual_install_failed", error=error_text),
+            )
+        except Exception:
+            logger.debug("Could not display manual setup error dialog", exc_info=True)
+
     def _open_manual_install_dialog(self, record: DownloadRecord, parent_widget=None):
+        from PyQt6.QtWidgets import QWidget
+
         temp_dir = None
         try:
             parent = parent_widget or self.parent()
-            temp_dir, content_path, gb_metadata, initial_game_type = self._extract_for_manual(record)
-            parent, presenter = self._resolve_presenter_parent(parent)
+            owner, presenter = self._resolve_presenter_parent(parent)
             if presenter is None:
-                logger.warning(
-                    "DownloadsManager: pizza_oven_conversion_presenter not found for Continue Setup"
+                raise RuntimeError(tr("errors.manual_install_unavailable"))
+            temp_dir, content_path, gb_metadata, initial_game_type = self._extract_for_manual(record)
+            dialog_parent = parent_widget if isinstance(parent_widget, QWidget) else owner
+            source_name = self._manual_source_name(record)
+
+            options = {
+                "prepared_path": content_path,
+                "source_file_path": source_name,
+                "temp_dir": temp_dir,
+                "initial_game_type": initial_game_type,
+                "gamebanana_metadata": gb_metadata,
+                "target_mods_dir": self._mod_target_dir(record),
+                "on_success": lambda: self._complete_manual_install(record),
+            }
+            if presenter.should_offer_conversion(content_path, gb_metadata):
+                presenter.prompt_with_manual_options(
+                    dialog_parent,
+                    error_title=tr("errors.mod_not_compatible_title"),
+                    error_text=tr("errors.mod_requires_manual_installation"),
+                    informative_text=tr("dialogs.manual_install_available"),
+                    **options,
                 )
-                if temp_dir:
-                    shutil.rmtree(temp_dir, ignore_errors=True)
-                return
-
-            def _on_success():
-                self._complete_manual_install(record)
-
-            presenter.prompt_with_manual_options(
-                parent,
-                error_title=tr("errors.mod_not_compatible_title"),
-                error_text=tr("errors.mod_requires_manual_installation"),
-                informative_text=tr("dialogs.manual_install_available"),
-                prepared_path=content_path,
-                source_file_path=record.file_path,
-                temp_dir=temp_dir,
-                initial_game_type=initial_game_type,
-                gamebanana_metadata=gb_metadata,
-                target_mods_dir=self._mod_target_dir(record),
-                on_success=_on_success,
-            )
+            elif not presenter.open_manual_install_dialog(dialog_parent, **options):
+                shutil.rmtree(temp_dir, ignore_errors=True)
         except Exception as e:
+            error_text = format_filesystem_error(e, path=record.file_path or "")
             logger.warning(
                 "DownloadsManager: manual install dialog failed: %s",
-                format_filesystem_error(e, path=record.file_path or ""),
+                error_text,
             )
             if temp_dir:
                 with contextlib.suppress(Exception):
                     shutil.rmtree(temp_dir, ignore_errors=True)
             record.use_status = UseStatus.NEEDS_MANUAL
-            record.error_message = format_filesystem_error(
-                e, path=record.file_path or ""
-            )
+            record.error_message = error_text
             self._store.update(record)
             self.record_updated.emit(record)
+            self._show_manual_setup_error(parent_widget or self.parent(), error_text)
 
     def _build_dialog_metadata(self, record: DownloadRecord) -> dict:
         m = record.metadata or {}
         if not m.get("gb_mod_id"):
-            return {}
-        return {
+            return {"name": record.display_name} if record.display_name else {}
+        payload = {
             "mod_id": m["gb_mod_id"],
+            "gb_file_id": m.get("gb_file_id"),
             "item_type": m.get("item_type", "mod"),
             "name": m.get("name") or record.display_name,
             "authors": m.get("authors") or [],
@@ -796,8 +847,10 @@ class DownloadsManager(QObject):
             "icon": m.get("icon"),
             "tags": m.get("tags") or [],
             "category": m.get("category"),
-            "game": m.get("game", "deltarune"),
         }
+        if m.get("game"):
+            payload["game"] = m["game"]
+        return payload
 
     def enqueue_with_feedback(self, feedback_service, **kwargs) -> tuple[str, bool]:
         """Enqueue and show appropriate status feedback. Returns (record_id, is_duplicate)."""

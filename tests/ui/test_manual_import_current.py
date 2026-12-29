@@ -1682,3 +1682,36 @@ def test_destination_editor_fits_its_row(qtbot, manual_parent, tmp_path):
     editor = viewport.findChildren(QLineEdit)[0]
     # the dialog-wide field padding must neither squash the in-row editor nor spill it over other rows
     assert editor.sizeHint().height() <= editor.height() <= dialog.sources.visualItemRect(dialog._items["payload.bin"]).height()
+
+
+def test_frickbears3_skin_data_is_not_marked_as_a_readme(qtbot, manual_parent, tmp_path):
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    (prepared / "data.txt").write_text("skin", encoding="utf-8")
+    dialog = ManualModInstallDialog(manual_parent, str(prepared), initial_game_type="deltarune")
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._detection_thread is None)
+    assert dialog._items["data.txt"].text(1) == tr("ui.manual_install_info")
+
+    dialog.game_combo.setCurrentIndex(dialog.game_combo.findData("frickbears3"))
+    qtbot.waitUntil(lambda: dialog._detection_thread is None)
+
+    assert dialog._items["data.txt"].text(1) == tr("ui.manual_install_unconfigured")
+
+
+def test_status_says_when_a_destination_is_missing_and_when_to_save(qtbot, manual_parent, tmp_path):
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    (prepared / "notes.txt").write_bytes(b"payload")
+    dialog = ManualModInstallDialog(manual_parent, str(prepared))
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._detection_thread is None)
+    dialog.sources.setCurrentItem(dialog._items["notes.txt"])
+
+    dialog._set_selected_action(dialog.action_combo.findData("overwrite"))
+    assert dialog.status_label.text() == tr("ui.manual_install_missing_target", count=1)
+
+    dialog._set_selected_action(dialog.action_combo.findData("info"))
+    assert dialog.status_label.text() == tr("ui.manual_install_no_game_changes")
+    assert dialog.save_button.isEnabled()
+    assert dialog.save_button.text() == tr("ui.manual_install_save")

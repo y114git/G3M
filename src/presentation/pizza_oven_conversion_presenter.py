@@ -8,8 +8,11 @@ import shutil
 
 from PyQt6.QtWidgets import QDialog, QMessageBox
 
+from config.config import UI_COLORS
+from models.game_modes import get_game
 from services.game_detection_service import is_valid_game_path
 from services.localization_service import tr
+from ui.common.dialog_theme import DynamicMessageBox
 from workers.install.pizza_oven_conversion_worker import PizzaOvenConversionWorker
 
 logger = logging.getLogger(__name__)
@@ -97,7 +100,7 @@ class PizzaOvenConversionPresenter:
                 prepared_path,
                 gamebanana_metadata=gamebanana_metadata or {},
                 source_file_path=source_file_path,
-                initial_game_type=initial_game_type,
+                initial_game_type=initial_game_type or self._current_game_type(),
                 target_mods_dir=target_mods_dir,
             )
         except Exception as error:
@@ -127,7 +130,7 @@ class PizzaOvenConversionPresenter:
     ) -> bool:
         resolved_game_type = initial_game_type or self._current_game_type()
         while True:
-            msg_box = QMessageBox(parent)
+            msg_box = DynamicMessageBox(parent)
             msg_box.setIcon(QMessageBox.Icon.Information)
             msg_box.setWindowTitle(error_title)
             msg_box.setText(error_text)
@@ -142,11 +145,12 @@ class PizzaOvenConversionPresenter:
                 )
             msg_box.addButton(tr("dialogs.cancel"), QMessageBox.ButtonRole.RejectRole)
             msg_box.setDefaultButton(manual_install_btn)
+            msg_box.apply_theme()
             msg_box.exec()
 
             clicked = msg_box.clickedButton()
             if clicked == manual_install_btn:
-                accepted = self._open_manual_install_dialog(
+                accepted = self.open_manual_install_dialog(
                     parent,
                     prepared_path=prepared_path,
                     source_file_path=source_file_path,
@@ -175,7 +179,7 @@ class PizzaOvenConversionPresenter:
                 shutil.rmtree(temp_dir, ignore_errors=True)
             return False
 
-    def _open_manual_install_dialog(
+    def open_manual_install_dialog(
         self,
         parent,
         *,
@@ -194,7 +198,7 @@ class PizzaOvenConversionPresenter:
             prepared_path,
             gamebanana_metadata=gamebanana_metadata,
             source_file_path=source_file_path,
-            initial_game_type=initial_game_type,
+            initial_game_type=initial_game_type or self._current_game_type(),
             target_mods_dir=target_mods_dir,
         )
         dialog.temp_dir_to_cleanup = None
@@ -202,16 +206,38 @@ class PizzaOvenConversionPresenter:
             return False
         if temp_dir:
             shutil.rmtree(temp_dir, ignore_errors=True)
+        message = self._saved_mod_message(dialog.saved_config)
         if on_success:
             on_success()
         else:
             self._refresh_mods()
+            self._safe_update_status(message, UI_COLORS["status_success"])
         self._safe_information(
             parent,
             tr("dialogs.success"),
-            tr("dialogs.mod_created_successfully"),
+            message,
         )
         return True
+
+    @staticmethod
+    def _saved_mod_message(saved_config: dict[str, object]) -> str:
+        mod_name = str(saved_config.get("name") or "").strip()
+        if not mod_name:
+            return tr("dialogs.mod_created_successfully")
+        game_id = str(saved_config.get("game") or "")
+        game_def = get_game(game_id)
+        game_name = game_def.display_label if game_def else game_id
+        files = saved_config.get("files")
+        modifies_game = isinstance(files, list) and any(
+            isinstance(entry, dict) and entry.get("type") not in (None, "", "info")
+            for entry in files
+        )
+        key = (
+            "dialogs.manual_install_saved"
+            if modifies_game
+            else "dialogs.manual_install_saved_no_changes"
+        )
+        return tr(key, name=mod_name, game=game_name)
 
     def _run_conversion_flow(
         self,

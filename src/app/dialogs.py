@@ -33,7 +33,7 @@ def on_downloads_record_updated(w, record):
         name = record.display_name or record.id
         _safe_update_status(
             w,
-            f"{name} - {tr('downloads.status_needs_manual')}",
+            tr("downloads.manual_install_status_hint", name=name),
             UI_COLORS["status_warning"],
         )
     refresh_mod_card_buttons(w)

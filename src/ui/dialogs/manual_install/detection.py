@@ -35,9 +35,22 @@ _EXECUTABLE_SUFFIXES = {
     ".py",
 }
 PATCH_SUFFIXES = frozenset({".xdelta", ".vcdiff", ".g3mpatch"})
+_FRICKBEARS3_DATA_TEXT_FILES = frozenset(
+    {"extras_info.txt", "opening_dialogue.txt", "data.txt", "dialogue.txt"}
+)
 _CHUNK = 1024 * 1024
 _AUTO_PROBE_LIMIT = 64
 _AUTO_PROBE_SECONDS = 30
+
+
+def is_documentation_file(relative: str, game: str = "") -> bool:
+    """Whether automatic setup may mark ``relative`` as an info document instead of a game file."""
+    if relative.endswith("/"):
+        return False
+    path = Path(relative)
+    if game == "frickbears3" and path.name.casefold() in _FRICKBEARS3_DATA_TEXT_FILES:
+        return False
+    return path.suffix.casefold() in MOD_DOCUMENTATION_EXTENSIONS
 
 
 def _iter_files(
@@ -298,6 +311,7 @@ def detect_operations(
     cancelled: Callable[[], bool] = lambda: False,
     progress: Callable[[int, int], None] = lambda _done, _total: None,
     docs_as_info: bool = True,
+    game: str = "",
 ) -> dict[str, dict]:
     assignments: dict[str, dict] = {}
     roots = list(dict.fromkeys(root for root in (context.game_path, context.game_data_path) if root))
@@ -468,7 +482,7 @@ def detect_operations(
                             "type": "overwrite",
                             "target": portable_operation_path(match, context),
                         }
-                    elif docs_as_info and path.suffix.casefold() in MOD_DOCUMENTATION_EXTENSIONS:
+                    elif docs_as_info and is_documentation_file(relative, game):
                         assignments[relative] = {"type": "info"}
             except InterruptedError:
                 if cancelled():

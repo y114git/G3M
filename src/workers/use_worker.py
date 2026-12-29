@@ -184,7 +184,7 @@ class UseWorker(ManagedQThread):
             )
             return
         if self._cancelled:
-            self._safe_finish(False, True, "")
+            self._safe_finish(False, False, "cancelled")
             return
         try:
             self._plugin_install_service.install_archive(
@@ -245,6 +245,7 @@ class UseWorker(ManagedQThread):
 
         metadata = {
             "mod_id": self._metadata["gb_mod_id"],
+            "gb_file_id": self._metadata.get("gb_file_id"),
             "item_type": self._metadata.get("item_type", "mod"),
             "name": self._metadata.get("name"),
             "authors": self._metadata.get("authors") or [],
@@ -256,9 +257,25 @@ class UseWorker(ManagedQThread):
             "icon": self._metadata.get("icon"),
             "tags": self._metadata.get("tags") or [],
             "category": self._metadata.get("category"),
-            "game": self._metadata.get("game") or self._gamebanana_game(),
+            "game": self._metadata.get("game"),
         }
         metadata.update(GameBananaAPI().get_install_metadata(metadata))
+        if not metadata.get("game"):
+            metadata["game"] = self._gamebanana_game()
+        for key in (
+            "game",
+            "name",
+            "file_name",
+            "authors",
+            "version",
+            "description",
+            "homepage",
+            "icon",
+            "tags",
+            "category",
+        ):
+            if not self._metadata.get(key) and metadata.get(key):
+                self._metadata[key] = metadata[key]
         return metadata
 
     def _install_via_deltamod(self, content_path: str, gb_metadata: dict) -> bool:

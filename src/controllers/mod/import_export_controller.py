@@ -497,8 +497,7 @@ class ModImportExportController:
 
             presenter = getattr(self.app_window, "pizza_oven_conversion_presenter", None)
             if presenter is None:
-                shutil.rmtree(temp_dir, ignore_errors=True)
-                return
+                raise RuntimeError(tr("errors.manual_install_unavailable"))
             presenter.prompt_with_manual_options(
                 self.app_window,
                 error_title=tr("errors.mod_not_compatible_title"),
@@ -526,6 +525,7 @@ class ModImportExportController:
     def _show_import_error_with_manual_install(
         self, file_path: str, error_message: str
     ):
+        temp_dir = None
         try:
             prepared_path, temp_dir = self._prepare_local_files_for_manual_install(
                 file_path
@@ -536,8 +536,7 @@ class ModImportExportController:
                 return
             presenter = getattr(self.app_window, "pizza_oven_conversion_presenter", None)
             if presenter is None:
-                shutil.rmtree(temp_dir, ignore_errors=True)
-                return
+                raise RuntimeError(tr("errors.manual_install_unavailable"))
             presenter.prompt_with_manual_options(
                 self.app_window,
                 error_title=tr("errors.error"),
@@ -548,6 +547,8 @@ class ModImportExportController:
                 temp_dir=temp_dir,
             )
         except Exception as e:
+            if temp_dir:
+                shutil.rmtree(temp_dir, ignore_errors=True)
             logger.error(f"Manual install from file failed: {e}", exc_info=True)
             self._safe_show_critical(
                 tr("errors.error"),
@@ -643,8 +644,7 @@ class ModImportExportController:
                     shutil.copy2(content_path, os.path.join(destination, os.path.basename(content_path)))
             presenter = getattr(self.app_window, "pizza_oven_conversion_presenter", None)
             if presenter is None:
-                shutil.rmtree(temp_dir, ignore_errors=True)
-                return
+                raise RuntimeError(tr("errors.manual_install_unavailable"))
             presenter.prompt_with_manual_options(
                 self.app_window,
                 error_title=tr("errors.error"),

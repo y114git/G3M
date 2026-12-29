@@ -495,8 +495,7 @@ class ModManager(QObject):
             parent = self.parent()
             presenter = getattr(parent, "pizza_oven_conversion_presenter", None)
             if presenter is None:
-                shutil.rmtree(temp_dir, ignore_errors=True)
-                return
+                raise RuntimeError(tr("errors.manual_install_unavailable"))
             from ui.utils.ui_utils import refresh_ui_after_mod_install
 
             presenter.prompt_with_manual_options(

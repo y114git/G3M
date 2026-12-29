@@ -87,6 +87,7 @@ class DetectionThread(ManagedQThread):
                         self.__class__.__name__, self.progress, completed, total
                     ),
                     docs_as_info=self.config.get("manual_install_docs_as_info", True),
+                    game=self.game,
                 )
         except InterruptedError:
             pass

@@ -1,5 +1,8 @@
 ### Version 3.4.9 — Unreleased
 
+- **Manual Install** shows which files still need a destination and tells you when the mod is saved.
+- **Manual Install** no longer treats FRICKBEARS3 skin and guard data as readme files.
+- **Manual Install** picks the game from the mod's GameBanana page, and **Continue Setup** says why it cannot start and takes a mod that downloads as a single file.
 - Modding tools run on the new G3MTool and G3MLib: a patch no longer carries every sprite and sound when the files next to a data file are missing, and copied scripts and objects of a mod work in the game.
 - When G3M was closed while mods were applied, it restores the game files before the next launch, also from a shortcut, and asks you when a file changed in between. Before, a launch could mix files of two sessions.
 - Cancelling a patch removes its working files.

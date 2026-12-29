@@ -146,7 +146,7 @@ class _RecordWidget(QFrame):
         else:
             self._progress_bar.setRange(0, 100)
             UIAnimator.progress_to(self._progress_bar, r.progress, self._app_state)
-        if r.error_message and status_key in ("failed", "ready"):
+        if r.error_message and status_key in ("failed", "ready", "needs_manual"):
             self._error_label.setText(r.error_message)
             self._error_label.setVisible(True)
         else:

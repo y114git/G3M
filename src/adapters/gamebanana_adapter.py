@@ -343,10 +343,30 @@ class GameBananaAPI:
                 max_retries=0, timeout=NETWORK_TIMEOUT_SHORT,
             )
             if isinstance(profile, dict):
-                mod = self._map_mod_data(profile, metadata.get("game", "deltarune"), is_wip=is_wip)
+                game_id = self._safe_int((profile.get("_aGame") or {}).get("_idRow")) or 0
+                profile_game = get_gamebanana_reverse_map().get(game_id)
+                if profile_game and not metadata.get("game"):
+                    result["game"] = profile_game
+                wanted_file_id = self._safe_int(
+                    metadata.get("gb_file_id") or metadata.get("file_id")
+                )
+                if wanted_file_id:
+                    files = profile.get("_aFiles") or []
+                    for entry in files.values() if isinstance(files, dict) else files:
+                        if isinstance(entry, dict) and self._safe_int(entry.get("_idRow")) == wanted_file_id:
+                            if not metadata.get("file_name") and (fname := entry.get("_sFile") or entry.get("name")):
+                                result["file_name"] = str(fname)
+                            if not metadata.get("version") and (fver := entry.get("_sVersion") or entry.get("version")):
+                                result["version"] = str(fver)
+                            break
+                mod = self._map_mod_data(
+                    profile,
+                    str(metadata.get("game") or profile_game or "deltarune"),
+                    is_wip=is_wip,
+                )
                 if mod:
                     for field, key in (("name", "_sName"), ("description", "_sDescription"), ("version", "_sVersion")):
-                        if profile.get(key) and not (field == "version" and metadata.get("version")):
+                        if profile.get(key) and not (field == "version" and (metadata.get("version") or result.get("version"))):
                             result[field] = profile[key] if field == "description" else getattr(mod, field)
                     for field in ("homepage", "icon", "tags"):
                         if value := getattr(mod, field):

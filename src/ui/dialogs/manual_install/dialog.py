@@ -59,6 +59,7 @@ from ui.common.localized_label import LocalizedLabel
 from ui.dialogs.custom_game_dialog import CustomGameDialog, run_custom_game_dialog
 from ui.dialogs.manual_install.detection import (
     default_action,
+    is_documentation_file,
     scan_files,
     scan_import_files,
 )
@@ -178,7 +179,8 @@ class ManualModInstallDialog(DynamicDialog):
         self._cancelled = False
         self._checking_save = False
         self._configure_after_save = False
-        self._saved_config: dict[str, object] = {}
+        self.saved_config: dict[str, object] = {}
+        self._game_manually_changed = False
         self._metadata_initial_name = ""
         self._assignments: dict[str, dict] = {}
         self._touched: set[str] = set()
@@ -227,7 +229,7 @@ class ManualModInstallDialog(DynamicDialog):
         self.finished.connect(self._stop_detection)
         self.finished.connect(self._stop_save)
         self.finished.connect(self._dispose_document)
-        self.game_combo.currentIndexChanged.connect(self._start_detection)
+        self.game_combo.currentIndexChanged.connect(self._on_game_changed)
         self._start_detection()
         if self.gamebanana_metadata.get("mod_id"):
             self._metadata_initial_name = self.name_edit.text()
@@ -362,6 +364,16 @@ class ManualModInstallDialog(DynamicDialog):
         self.sources.itemChanged.connect(self._item_changed)
         self.sources.itemDoubleClicked.connect(self._source_activated)
         content.addWidget(self.sources, 1)
+        self.hide_configured = QCheckBox(tr("ui.manual_install_hide_configured"), self)
+        self.hide_configured.setChecked(
+            bool(
+                (getattr(self.app_state, "local_config", {}) or {}).get(
+                    "manual_install_hide_configured", False
+                )
+            )
+        )
+        self.hide_configured.toggled.connect(self._hide_configured_changed)
+        content.addWidget(self.hide_configured)
         self._build_documents()
         self.status_label = LocalizedLabel(self)
         self.status_label.setWordWrap(True)
@@ -393,26 +405,20 @@ class ManualModInstallDialog(DynamicDialog):
                 QDialogButtonBox.ButtonRole.ActionRole,
             ),
         )
-        for button in (self.save_button, self.configure_button):
-            button.setAttribute(Qt.WidgetAttribute.WA_Hover)
-            button.installEventFilter(self)
+        for button in self.buttons.buttons():
+            button.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        for control in (
+            self.save_button,
+            self.configure_button,
+            self.action_combo,
+            self.browse_button,
+        ):
+            control.setAttribute(Qt.WidgetAttribute.WA_Hover)
+            control.installEventFilter(self)
         self.configure_button.clicked.connect(
             lambda _checked: self._on_finish(configure=True)
         )
-        footer = QHBoxLayout()
-        self.hide_configured = QCheckBox(tr("ui.manual_install_hide_configured"), self)
-        self.hide_configured.setChecked(
-            bool(
-                (getattr(self.app_state, "local_config", {}) or {}).get(
-                    "manual_install_hide_configured", False
-                )
-            )
-        )
-        self.hide_configured.toggled.connect(self._hide_configured_changed)
-        footer.addWidget(self.hide_configured)
-        footer.addStretch()
-        footer.addWidget(self.buttons)
-        root.addLayout(footer)
+        root.addWidget(self.buttons)
         apply_manual_install_theme(self)
 
     def _build_documents(self) -> None:
@@ -521,10 +527,13 @@ class ManualModInstallDialog(DynamicDialog):
             source = next(
                 (source for source, name in self.all_files if name == relative), None
             )
-            index = self.document_combo.findData(source)
-            if index >= 0:
-                self.document_combo.setCurrentIndex(index)
-                self.tabs.setCurrentIndex(1)
+            if source and Path(source).suffix.casefold() in MOD_DOCUMENTATION_EXTENSIONS:
+                index = self.document_combo.findData(source)
+                if index >= 0:
+                    self.document_combo.setCurrentIndex(index)
+                    self.tabs.setCurrentIndex(1)
+            elif not relative.endswith("/"):
+                self._browse_selected()
 
     def _fill_game_combo(self, selected: str = "") -> None:
         with QSignalBlocker(self.game_combo):
@@ -577,17 +586,32 @@ class ManualModInstallDialog(DynamicDialog):
             item.setData(0, Qt.ItemDataRole.UserRole, relative)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
             self._items[relative] = item
-            if (
-                getattr(self.app_state, "local_config", {}).get("manual_install_docs_as_info", True)
-                and not relative.endswith("/")
-                and Path(relative).suffix.casefold() in MOD_DOCUMENTATION_EXTENSIONS
-            ):
-                self._assignments[relative] = {"type": "info"}
-                item.setData(1, Qt.ItemDataRole.UserRole, "info")
-                item.setText(1, tr("ui.manual_install_info"))
+        self._sync_doc_defaults()
         self.sources.expandToDepth(0)
         self.sources.blockSignals(False)
         self._update_summary()
+
+    def _sync_doc_defaults(self) -> None:
+        current_game = str(self.game_combo.currentData() or "")
+        docs_as_info = bool(
+            (getattr(self.app_state, "local_config", {}) or {}).get(
+                "manual_install_docs_as_info", True
+            )
+        )
+        for relative in self._source_nodes:
+            if relative in self._touched:
+                continue
+            if docs_as_info and is_documentation_file(relative, current_game):
+                if relative not in self._assignments:
+                    self._assign(relative, {"type": "info"})
+            elif self._assignments.get(relative) == {"type": "info"}:
+                self._assign(relative, {})
+                self._assignments.pop(relative)
+
+    def _on_game_changed(self) -> None:
+        self._game_manually_changed = True
+        self._sync_doc_defaults()
+        self._start_detection()
 
     def relocalize_ui(self) -> None:
         self.setWindowTitle(tr("dialogs.manual_install_title"))
@@ -600,9 +624,7 @@ class ManualModInstallDialog(DynamicDialog):
         if menu is not None:
             for action, key in zip(menu.actions(), ("ui.file", "ui.folder"), strict=True):
                 action.setText(tr(key))
-        self.save_button.setText(
-            tr("status.loading" if self._metadata_thread else "ui.manual_install_save")
-        )
+        self.save_button.setText(tr("ui.manual_install_save"))
         self.configure_button.setText(tr("ui.manual_install_configure"))
         cast(
             QPushButton, self.buttons.button(QDialogButtonBox.StandardButton.Cancel)
@@ -658,7 +680,19 @@ class ManualModInstallDialog(DynamicDialog):
         ):
             self.name_edit.setText(str(metadata["name"]))
         self._stop_metadata_load()
+        loaded_game = str(metadata.get("game") or "")
+        if not self.initial_game_type and not self._game_manually_changed and loaded_game:
+            index = self.game_combo.findData(loaded_game)
+            if index >= 0 and index != self.game_combo.currentIndex():
+                with QSignalBlocker(self.game_combo):
+                    self.game_combo.setCurrentIndex(index)
+                self._sync_doc_defaults()
+                self.relocalize_ui()
+                self._start_detection()
+                return
         self.relocalize_ui()
+        if not self._detection_thread and not self._detection_error and not getattr(self, "_validation_failed", False):
+            self._update_guidance_status()
         self._auto_install_step()
 
     def _stop_metadata_load(self) -> None:
@@ -696,6 +730,7 @@ class ManualModInstallDialog(DynamicDialog):
             self.all_files,
             self._context(),
             dict(getattr(self.app_state, "local_config", {}) or {}),
+            game=str(self.game_combo.currentData() or ""),
         )
         self._detection_thread = thread
         thread.result_ready.connect(self._detected)
@@ -728,21 +763,12 @@ class ManualModInstallDialog(DynamicDialog):
         if not self._validate():
             self._auto_install_step()
             return
-        unconfigured = sum(
-            not self._configured(relative) for relative in self._source_nodes
-        )
-        status = (
-            "ui.manual_install_detection_unconfigured"
-            if unconfigured
-            else "ui.manual_install_detection_done"
-        )
-        context = self._context()
-        if not (context.game_path or context.game_data_path):
-            status = "ui.manual_install_no_game"
-        self.status_label.set_localized_text(
-            "ui.manual_install_detection_failed" if error else status,
-            error=error, count=unconfigured,
-        )
+        if error:
+            self.status_label.set_localized_text(
+                "ui.manual_install_detection_failed", error=error
+            )
+        else:
+            self._update_guidance_status()
         self._auto_install_step()
 
     def _auto_install_step(self) -> None:
@@ -778,10 +804,15 @@ class ManualModInstallDialog(DynamicDialog):
         item = self._items[relative]
         with QSignalBlocker(self.sources):
             action = entry.get("type")
+            target_text = entry.get("target", "")
+            needs_target = action in {"overwrite", "patch", "extract"} and not target_text
             item.setData(1, Qt.ItemDataRole.UserRole, action)
             item.setText(1, tr(dict(_ACTIONS)[action]))
-            item.setText(2, entry.get("target", ""))
-            item.setToolTip(2, entry.get("target", ""))
+            item.setText(2, target_text)
+            item.setToolTip(
+                2,
+                tr("ui.manual_install_missing_target", count=1) if needs_target else target_text,
+            )
             for column in range(3):
                 item.setForeground(column, QBrush())
 
@@ -829,6 +860,9 @@ class ManualModInstallDialog(DynamicDialog):
                 self.action_combo.addItem(tr(key), action)
         self.action_combo.setEnabled(bool(selected))
         self.browse_button.setEnabled(bool(selected))
+        selection_tip = "" if selected else tr("tooltips.manual_install_select_files")
+        self.action_combo.setToolTip(selection_tip)
+        self.browse_button.setToolTip(selection_tip)
 
     @staticmethod
     def _with_action(entry: dict, action: str | None) -> dict:
@@ -853,7 +887,8 @@ class ManualModInstallDialog(DynamicDialog):
             self._assign(relative, entry)
         self.action_combo.setCurrentIndex(0)
         self._update_summary()
-        self._validate()
+        if self._validate() and self._detection_thread is None:
+            self._update_guidance_status()
 
     def _item_changed(self, item, column: int) -> None:
         relative = item.data(0, Qt.ItemDataRole.UserRole)
@@ -889,14 +924,15 @@ class ManualModInstallDialog(DynamicDialog):
             self._touched.add(selected_relative)
             self._assign(selected_relative, entry)
         self._update_summary()
-        self._validate()
+        if self._validate() and self._detection_thread is None:
+            self._update_guidance_status()
 
     def _browse_selected(self, *, folder: bool | None = None) -> None:
         selected = self._selected_files()
         if not selected:
             return
         context = self._context()
-        start = str(context.game_path or Path.home())
+        start = str(context.game_path or context.game_data_path or Path.home())
         selected_items = [
             item for item in self.sources.selectedItems() if not item.isHidden()
         ]
@@ -947,15 +983,15 @@ class ManualModInstallDialog(DynamicDialog):
             }
         for relative, target in targets.items():
             entry = dict(self._assignments.get(relative, {}))
-            if entry.get("type") == "info":
-                continue
             entry.pop("target_hash", None)
-            entry["type"] = entry.get("type") or default_action(relative)
+            if entry.get("type") in (None, "", "info"):
+                entry["type"] = default_action(relative)
             entry["target"] = portable_operation_path(target, context)
             self._touched.add(relative)
             self._assign(relative, entry)
         self._update_summary()
-        self._validate()
+        if self._validate() and self._detection_thread is None:
+            self._update_guidance_status()
 
     def _hide_configured_changed(self, checked: bool) -> None:
         if self.app_state is not None:
@@ -1058,6 +1094,23 @@ class ManualModInstallDialog(DynamicDialog):
         for button in (self.save_button, self.configure_button):
             button.setEnabled(not key)
             button.setToolTip(tooltip)
+
+    def _update_guidance_status(self) -> None:
+        remaining = [name for name in self._source_nodes if not self._configured(name)]
+        missing = sum(bool((self._assignments.get(name) or {}).get("type")) for name in remaining)
+        if not self._source_nodes:
+            key = "ui.manual_install_no_files"
+        elif self._metadata_thread:
+            key = "tooltips.manual_install_save_loading"
+        elif missing:
+            key = "ui.manual_install_missing_target"
+        elif remaining:
+            key = "ui.manual_install_detection_unconfigured"
+        elif all(self._assignments[name]["type"] == "info" for name in self._configured_sources()):
+            key = "ui.manual_install_no_game_changes"
+        else:
+            key = "ui.manual_install_detection_done"
+        self.status_label.set_localized_text(key, count=missing or len(remaining))
 
     def _configured(self, relative: str) -> bool:
         if self._assigned(relative) or any(
@@ -1209,7 +1262,10 @@ class ManualModInstallDialog(DynamicDialog):
                 self._show_errors()
                 self.status_label.set_localized_text("ui.manual_install_invalid", details="\n".join(messages[:3]))
             elif getattr(self, "_validation_failed", False):
-                self.status_label.clear()
+                if any(not self._configured(relative) for relative in self._source_nodes):
+                    self._update_guidance_status()
+                else:
+                    self.status_label.clear()
             self._validation_failed = not valid
             return valid
 
@@ -1319,7 +1375,7 @@ class ManualModInstallDialog(DynamicDialog):
         if unconfigured:
             self.tabs.setCurrentIndex(0)
             self._update_summary()
-            self.status_label.set_localized_text("ui.manual_install_detection_unconfigured", count=len(unconfigured))
+            self._update_guidance_status()
             with QSignalBlocker(self.sources):
                 for relative in unconfigured:
                     if self._assignments.get(relative, {}).get("type"):
@@ -1367,6 +1423,7 @@ class ManualModInstallDialog(DynamicDialog):
             )
             self._detection_thread = thread
             thread.result_ready.connect(self._checked_save)
+            thread.progress.connect(self._detection_progress)
             thread.start()
         else:
             self._begin_save(configure)
@@ -1387,6 +1444,7 @@ class ManualModInstallDialog(DynamicDialog):
             warning.setIcon(QMessageBox.Icon.Warning)
             warning.set_localized_title("dialogs.manual_install_title")
             warning.localize(warning.setText, "ui.manual_install_patch_warning")
+            warning.setInformativeText(error)
             warning.setStandardButtons(QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel)
             for button, key in ((QMessageBox.StandardButton.Save, "ui.manual_install_save"), (QMessageBox.StandardButton.Cancel, "dialogs.cancel")):
                 warning.localize_text(cast(QPushButton, warning.button(button)), key)
@@ -1395,6 +1453,9 @@ class ManualModInstallDialog(DynamicDialog):
             choice = warning.exec()
             warning.deleteLater()
             if choice != QMessageBox.StandardButton.Save:
+                self.status_label.set_localized_text(
+                    "ui.manual_install_detection_failed", error=error
+                )
                 self.tabs.setCurrentIndex(0)
                 self.sources.setFocus()
                 return
@@ -1410,7 +1471,7 @@ class ManualModInstallDialog(DynamicDialog):
         mod_id, mod_name = self._identity()
         config = self._config(mod_id, mod_name)
         self._configure_after_save = configure
-        self._saved_config = config
+        self.saved_config = config
         mods_dir = self.target_mods_dir
         if mods_dir is None:
             if self.app_state is None:
@@ -1465,7 +1526,7 @@ class ManualModInstallDialog(DynamicDialog):
         if folder is not None:
             self.accept()
             if self._configure_after_save:
-                self._open_editor(self._saved_config, folder)
+                self._open_editor(self.saved_config, folder)
         elif error and self.auto_install:
             logger.info("Automatic installation could not save: %s", error)
             self.reject()
