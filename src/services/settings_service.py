@@ -333,6 +333,9 @@ class SettingsManager(QObject):
         if signal:
             getattr(self, signal).emit()
 
+    def on_toggle_auto_update_check(self, enabled: bool):
+        self._toggle_setting("auto_update_check", enabled)
+
     def on_toggle_beta_updates(self, enabled: bool):
         self._toggle_setting("beta_updates_enabled", enabled)
 

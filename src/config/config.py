@@ -191,6 +191,8 @@ WIDGET_LOCALIZATIONS = [
     ("full_install_checkbox", "setToolTip", "tooltips.full_install_toggle"),
     ("language_label", "setText", "ui.language_label"),
     ("language_combo", "setToolTip", "tooltips.language"),
+    ("auto_update_checkbox", "setText", "ui.auto_update_check"),
+    ("check_updates_button", "setText", "ui.check_updates"),
     ("beta_updates_checkbox", "setText", "ui.beta_updates"),
     ("show_reset_buttons_checkbox", "setText", "ui.show_reset_buttons"),
     ("settings_user_data_root_label", "setText", "data_root.path_label"),

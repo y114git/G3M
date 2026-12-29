@@ -296,6 +296,8 @@ def setup_settings_tab(w):
             "settings_tab_widget",
             "language_label",
             "language_combo",
+            "auto_update_checkbox",
+            "check_updates_button",
             "beta_updates_checkbox",
             "show_reset_buttons_checkbox",
             "settings_user_data_root_label",
@@ -430,14 +432,11 @@ def setup_settings_tab(w):
         timer_attr="_border_radius_timer",
         config_key="custom_border_radius",
     )
-    w.beta_updates_checkbox.stateChanged.connect(
-        lambda state: _guarded_trigger(
-            w.beta_updates_checkbox,
-            lambda: _run_actions(
-                lambda: w.settings_ui.on_toggle_beta_updates(bool(state)),
-            ),
-        )
-    )
+    from presentation.update_presenter import check_updates_manually
+
+    w.auto_update_checkbox.toggled.connect(lambda enabled: w.settings_service.on_toggle_auto_update_check(enabled))
+    w.check_updates_button.clicked.connect(lambda: check_updates_manually(w))
+    w.beta_updates_checkbox.toggled.connect(lambda: w.settings_ui.on_toggle_beta_updates())
     for reset_btn, section_key, lang_key, content in w._section_reset_buttons:
         reset_btn.clicked.connect(
             lambda _, section=section_key, lang=lang_key, section_content=content, b=reset_btn: _guarded_trigger(

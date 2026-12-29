@@ -4,7 +4,6 @@ import logging
 import ntpath
 import os
 import re
-import stat
 import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -515,33 +514,6 @@ def autodetect_path(game_name: str | None) -> str | None:
     return next((p for p in paths if os.path.exists(p)), None)
 
 
-def fix_macos_python_symlink(app_dir: Path) -> None:
-    try:
-        if CURRENT_PLATFORM != "Darwin":
-            return
-        p = app_dir / "Contents" / "Frameworks" / "Python"
-        if not p.exists() or p.is_symlink():
-            return
-        if p.is_file() and p.stat().st_size < 512:
-            try:
-                target_rel = p.read_text(encoding="utf-8").strip()
-            except Exception as e:
-                logger.debug(
-                    f"fix_macos_python_symlink: failed to read symlink target: {e}"
-                )
-                py_ver = f"{sys.version_info.major}.{sys.version_info.minor}"
-                target_rel = f"Python.framework/Versions/{py_ver}/Python"
-            p.unlink(missing_ok=True)
-            os.symlink(target_rel, p)
-            st = os.lstat(p)
-            os.chmod(
-                p,
-                stat.S_IMODE(st.st_mode) | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH,  # noqa: S103
-            )
-    except Exception as e:
-        logger.debug(f"fix_macos_python_symlink: failed: {e}")
-
-
 def cleanup_old_updater_files():
     try:
         if not getattr(sys, "frozen", False):
@@ -564,25 +536,16 @@ def cleanup_old_updater_files():
 
 
 def version_sort_key(v: str):
-    try:
-        s = (v or "").strip().lower()
-        m = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?([a-z0-9._-]*)?$", s)
-        if m:
-            g = m.groups()
-            return (
-                int(g[0] or 0),
-                int(g[1] or 0),
-                int(g[2] or 0),
-                1 if g[3] else 0,
-                g[3] or "",
-            )
-        p = [int(x) if x.isdigit() else x for x in re.split(r"[.-]", s)]
-        nums = [x for x in p if isinstance(x, int)][:3]
-        nums += [0] * (3 - len(nums))
-        suff = next((str(x) for x in p if isinstance(x, str)), "")
-        return (*nums, 1 if suff else 0, suff)
-    except Exception:
-        return (0, 0, 0, 0, "")
+    text = (v or "").strip().lower().removeprefix("v").split("+", 1)[0]
+    match = re.fullmatch(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?(.*)", text)
+    if not match:
+        return (0, 0, 0, False, ())
+    major, minor, patch, suffix = match.groups()
+    parts = tuple(
+        (0, int(token)) if token.isdecimal() else (1, token)
+        for token in re.findall(r"\d+|[^\d.]+", suffix.lstrip("-"))
+    )
+    return (int(major), int(minor or 0), int(patch or 0), not suffix, parts)
 
 
 _ICON_DEFS = {

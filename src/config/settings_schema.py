@@ -43,6 +43,8 @@ DEFAULT_APP_SETTINGS = {
     "custom_select_color": "",
     "custom_main_text_color": "",
     "custom_secondary_text_color": "",
+    "auto_update_check": True,
+    "skipped_update_version": "",
     "beta_updates_enabled": False,
     "pizzatower_game_path": "",
     "pizzatower_game_data_path": "",

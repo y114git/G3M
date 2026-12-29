@@ -1,17 +1,19 @@
 """Application update checking and installation."""
 
-import contextlib
+import hashlib
 import logging
 import os
 import platform
+import re
 import shutil
 import sys
 import tempfile
 import threading
-import time
 from pathlib import Path
 from subprocess import DEVNULL, Popen, run
+from urllib.parse import urljoin, urlsplit
 
+import requests
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from config.config import APP_VERSION, ARCH, DOWNLOAD_CHUNK_SIZE, UI_COLORS
@@ -21,7 +23,7 @@ from services.background_operations import background_operations
 from services.localization_service import tr
 from ui.common.feedback import FeedbackManager
 from utils.network_utils import get_session
-from utils.path_utils import fix_macos_python_symlink, version_sort_key
+from utils.path_utils import version_sort_key
 from utils.process_utils import (
     build_external_process_env,
     format_filesystem_error,
@@ -56,7 +58,11 @@ class UpdateChecker(QObject):
         except Exception:
             logger.exception("UpdateChecker: failed to update status")
 
-    def check_for_updates(self):
+    def check_for_updates(self, *, manual: bool = False):
+        if not manual and not self.app_state.local_config.get(
+            "auto_update_check", True
+        ):
+            return
         beta_enabled = self.app_state.local_config.get("beta_updates_enabled", False)
         system = platform.system()
         if beta_enabled:
@@ -66,6 +72,14 @@ class UpdateChecker(QObject):
         try:
             update_info = self.get_update_info(system=system, beta_enabled=beta_enabled)
             if update_info is None:
+                return
+            skipped = self.app_state.local_config.get("skipped_update_version")
+            if (
+                not manual
+                and skipped
+                and version_sort_key(skipped)
+                == version_sort_key(update_info["version"])
+            ):
                 return
             if system == "Darwin" and "AppTranslocation" in sys.executable:
                 logger.warning(
@@ -81,8 +95,6 @@ class UpdateChecker(QObject):
             )
             self.update_available.emit(update_info)
         except Exception as e:
-            import requests
-
             key = (
                 "errors.update_check_network_error"
                 if isinstance(e, requests.RequestException)
@@ -126,11 +138,23 @@ class UpdateChecker(QObject):
             return None
         platform_key = self._get_platform_key(system)
         urls = launcher_files.get("urls") or {}
-        download_url = urls.get(platform_key)
-        if not download_url and platform_key and platform_key.endswith("-x86_64"):
+        key = platform_key or ""
+        if not urls.get(key) and key.endswith("-x86_64"):
             # Keep updates working with settings created before architecture-specific URLs.
-            legacy_key = platform_key.removesuffix("-x86_64")
-            download_url = urls.get(legacy_key)
+            key = key.removesuffix("-x86_64")
+        download_url = urls.get(key)
+        if system == "Windows" and not self._windows_installed(Path(sys.executable)):
+            key = f"{platform_key}-portable"
+            # Older feeds only list Setup. Both archives share the release and version.
+            setup = f"G3M-Windows-{self._normalize_architecture(ARCH)}-Setup-"
+            if key in urls:
+                download_url = urls[key]
+            elif download_url and urlsplit(download_url).path.split("/")[-1].startswith(
+                setup
+            ):
+                download_url = download_url.replace(setup, setup.removesuffix("Setup-"))
+            else:
+                download_url = None
         if not download_url:
             self._safe_update_status(
                 tr("errors.no_build_for_os", platform=platform_key),
@@ -140,6 +164,11 @@ class UpdateChecker(QObject):
         return {
             "version": remote_version,
             "url": download_url,
+            **{
+                field: launcher_files[field][key]
+                for field in ("size", "sha256")
+                if key in launcher_files.get(field, {})
+            },
             "message": launcher_files.get(
                 "message", tr("dialogs.new_version_available_simple")
             ),
@@ -174,49 +203,103 @@ class UpdateChecker(QObject):
             return "arm64"
         return normalized
 
-    def _get_archive_extension(self, url: str) -> str:
-        url_path = url.split("?", 1)[0].lower()
-        if url_path.endswith(".tar.gz"):
-            return ".tar.gz"
-        if url_path.endswith(".tar.lzma"):
-            return ".tar.lzma"
-        return os.path.splitext(url_path)[1]
+    @staticmethod
+    def _windows_installed(target: Path) -> bool:
+        import winreg
+
+        # Inno escapes the opening brace in AppId, but can retain both closing braces.
+        uninstall = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6A8E9F32-1B3A-4F2F-9C0A-6E28B9B8C5D1}"
+        for suffix in ("}_is1", "_is1"):
+            try:
+                with winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
+                    uninstall + suffix,
+                    0,
+                    winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
+                ) as key:
+                    folder, _ = winreg.QueryValueEx(key, "InstallLocation")
+            except FileNotFoundError:
+                continue
+            if folder and Path(folder).resolve() == target.resolve().parent:
+                return True
+        return False
+
+    @staticmethod
+    def _release_response(session, url: str) -> requests.Response:
+        for hop in range(6):
+            address = urlsplit(url)
+            release = address.netloc == "github.com" and re.fullmatch(
+                r"/y114git/G3M/releases/download/[a-zA-Z0-9][\w.-]*/G3M-[\w.-]+\.zip",
+                address.path,
+            )
+            asset = (
+                hop
+                and address.netloc
+                in {
+                    "release-assets.githubusercontent.com",
+                    "objects.githubusercontent.com",
+                }
+                and re.fullmatch(
+                    r"/github-production-release-asset/1037353461/[\w-]+", address.path
+                )
+            )
+            if address.scheme != "https" or not (release or asset):
+                raise AppError("errors.invalid_update_url")
+            response = session.get(url, stream=True, timeout=60, allow_redirects=False)
+            if not response.is_redirect:
+                return response
+            with response:
+                url = urljoin(url, response.headers["Location"])
+        raise AppError("errors.invalid_update_url")
 
     def _download_archive(self, update_info: dict, tmp_dir: str) -> str:
-        archive_path = os.path.join(
-            tmp_dir, f"update{self._get_archive_extension(update_info['url'])}"
-        )
-        logger.info(
-            "[UPDATE] Downloading update from %s to %s",
-            update_info["url"],
-            archive_path,
-        )
+        archive = Path(tmp_dir, "update.zip")
         self.status_changed.emit(
             tr("status.downloading_version", version=update_info["version"]),
             UI_COLORS["status_warning"],
         )
-        response = get_session(self.app_state).get(
-            update_info["url"], stream=True, timeout=60
-        )
-        response.raise_for_status()
-        total_size = int(response.headers.get("content-length", 0))
-        downloaded_size = 0
-        shown = -1
-        with open(archive_path, "wb") as file_obj:
-            for chunk in response.iter_content(chunk_size=DOWNLOAD_CHUNK_SIZE):
-                if not chunk:
-                    continue
-                file_obj.write(chunk)
-                downloaded_size += len(chunk)
-                # one signal per percent: a signal per chunk keeps the UI thread busy, and it then slows the download
-                if total_size > 0 and (percent := int(downloaded_size / total_size * 100)) != shown:
-                    shown = percent
-                    self.progress_updated.emit(percent)
-        logger.info(
-            "[UPDATE] Successfully downloaded update archive (%s bytes)",
-            downloaded_size,
-        )
-        return archive_path
+        try:
+            with self._release_response(
+                get_session(self.app_state), update_info["url"]
+            ) as response:
+                response.raise_for_status()
+                length = response.headers.get("Content-Length")
+                size = update_info.get(
+                    "size", int(length) if length is not None else None
+                )
+                if (
+                    response.status_code != 200
+                    or ("size" in update_info and type(size) is not int)
+                    or (size is not None and size <= 0)
+                    or (length is not None and int(length) != size)
+                ):
+                    raise AppError("errors.damaged_update")
+                digest = hashlib.sha256()
+                received = 0
+                shown = -1
+                with archive.open("wb") as output:
+                    for chunk in response.iter_content(chunk_size=DOWNLOAD_CHUNK_SIZE):
+                        received += len(chunk)
+                        if size and received > size:
+                            raise AppError("errors.damaged_update")
+                        digest.update(chunk)
+                        output.write(chunk)
+                        # One signal per percent keeps the UI thread responsive.
+                        if size and (percent := received * 100 // size) != shown:
+                            self.progress_updated.emit(percent)
+                            shown = percent
+                if (
+                    not received
+                    or (size and received != size)
+                    or (
+                        "sha256" in update_info
+                        and digest.hexdigest() != str(update_info["sha256"]).lower()
+                    )
+                ):
+                    raise AppError("errors.damaged_update")
+        except (requests.exceptions.ChunkedEncodingError, ValueError) as error:
+            raise AppError("errors.damaged_update") from error
+        return str(archive)
 
     def _extract_archive(
         self, system: str, archive_path: str, extraction_dir: str
@@ -227,7 +310,7 @@ class UpdateChecker(QObject):
             extraction_dir,
             system,
         )
-        if system == "Darwin" and archive_path.lower().endswith(".zip"):
+        if system == "Darwin":
             try:
                 run(
                     ["/usr/bin/ditto", "-x", "-k", archive_path, extraction_dir],
@@ -238,257 +321,219 @@ class UpdateChecker(QObject):
             except PermissionError as exc:
                 raise AppError("errors.permission_denied", path=archive_path) from exc
             return
-        from utils.archive_utils import extract_archive
+        from utils.mod.archive import materialize_archive
 
         try:
-            extract_archive(
-                archive_path, extraction_dir, os.path.basename(archive_path)
-            )
+            materialize_archive(archive_path, extraction_dir)
         except FileNotFoundError as exc:
             raise AppError("errors.archive_not_found") from exc
         except PermissionError as exc:
             raise AppError("errors.permission_denied", path=archive_path) from exc
 
-    def _find_windows_installer(self, extraction_dir: str) -> str | None:
-        return next(
-            (
-                os.path.join(root, file_name)
-                for root, _, files in os.walk(extraction_dir)
-                for file_name in files
-                if file_name.lower().endswith(".exe")
-            ),
-            None,
-        )
-
-    def _build_windows_updater_script(self) -> tuple[str, str]:
-        """Build an elevated helper that starts only after this process exits."""
-        script_path = os.path.join(
-            tempfile.gettempdir(), f"g3m_updater_{os.getpid()}_{time.monotonic_ns()}.cmd"
-        )
-        script = f'''@echo off
-setlocal
-set "G3M_PID={os.getpid()}"
-set "INSTALLER=%~1"
-set "UPDATE_DIR=%~2"
-:wait_for_g3m
-tasklist /FI "PID eq %G3M_PID%" /NH | findstr /R /C:"[ ]%G3M_PID%[ ]" >nul
-if not errorlevel 1 (
-    timeout /t 1 /nobreak >nul
-    goto wait_for_g3m
-)
-start "" /wait "%INSTALLER%"
-set "RESULT=%ERRORLEVEL%"
-rmdir /s /q "%UPDATE_DIR%"
-del "%~f0"
-exit /b %RESULT%
-'''
-        return script_path, script
-
-    def _launch_windows_installer(self, extraction_dir: str) -> bool:
-        new_exe_path = self._find_windows_installer(extraction_dir)
-        if not new_exe_path:
-            raise AppError("errors.exe_not_found_in_archive")
-        logger.info("[UPDATE] Found installer executable: %s", new_exe_path)
-        updater_script_path, updater_script = self._build_windows_updater_script()
-        with open(updater_script_path, "w", encoding="ascii", newline="\r\n") as file_obj:
-            file_obj.write(updater_script)
-        import ctypes
-
-        try:
-            result = ctypes.windll.shell32.ShellExecuteW(
-                None,
-                "runas",
-                os.environ.get("COMSPEC", "cmd.exe"),
-                f'/d /c ""{updater_script_path}" "{new_exe_path}" "{os.path.dirname(extraction_dir)}""',
-                os.path.dirname(new_exe_path),
-                0,
+    def _launch_windows_update(
+        self, target: Path, extracted: Path, installed: bool, version: str
+    ):
+        if installed:
+            if not re.fullmatch(r"[vV]?\d[\w.-]*", version):
+                raise AppError("errors.invalid_update_url")
+            payload = (
+                extracted
+                / f"G3M_setup_{version.lstrip('vV')}_{self._normalize_architecture(ARCH)}.exe"
             )
-        except Exception:
-            with contextlib.suppress(OSError):
-                os.remove(updater_script_path)
-            raise
-        if result <= 32:
-            with contextlib.suppress(OSError):
-                os.remove(updater_script_path)
-            raise AppError("errors.installer_launch_failed", code=result)
-        self.status_changed.emit(
-            tr("status.installer_launched_closing"), UI_COLORS["status_success"]
-        )
-        self.quit_requested.emit()
-        return True
-
-    def _get_replace_target(self, system: str) -> str:
-        current_exe_path = os.path.realpath(sys.executable)
-        if system != "Darwin":
-            return current_exe_path
-        while current_exe_path != "/" and not current_exe_path.endswith(".app"):
-            current_exe_path = os.path.dirname(current_exe_path)
-        if not current_exe_path.endswith(".app"):
-            raise AppError("errors.app_path_not_found")
-        return current_exe_path
-
-    def _find_macos_bundle(self, extraction_dir: str) -> str:
-        new_content_path = next(
-            (
-                os.path.join(extraction_dir, entry)
-                for entry in os.listdir(extraction_dir)
-                if entry.endswith(".app")
-            ),
-            None,
-        )
-        if new_content_path is None:
-            raise AppError("errors.app_not_found_after_unpack")
-        fix_macos_python_symlink(Path(new_content_path))
-        return new_content_path
-
-    def _find_linux_executable(self, extraction_dir: str) -> str:
-        for root, _, files in os.walk(extraction_dir):
-            for file_name in files:
-                file_path = os.path.join(root, file_name)
-                if os.path.isfile(file_path) and os.access(file_path, os.X_OK):
-                    return file_path
-        largest_file = None
-        largest_size = 0
-        for root, _, files in os.walk(extraction_dir):
-            for file_name in files:
-                file_path = os.path.join(root, file_name)
-                if os.path.isfile(file_path) and (
-                    not os.path.splitext(file_name)[1]
-                    or file_name.endswith(".AppImage")
-                ):
-                    size = os.path.getsize(file_path)
-                    if size > largest_size:
-                        largest_size = size
-                        largest_file = file_path
-        if largest_file is None or not os.path.exists(largest_file):
-            raise AppError("errors.executable_not_found_after_unpack")
-        os.chmod(largest_file, 0o700)
-        return largest_file
-
-    def _stage_unix_content(self, system: str, extraction_dir: str) -> str:
-        new_content_path = (
-            self._find_macos_bundle(extraction_dir)
-            if system == "Darwin"
-            else self._find_linux_executable(extraction_dir)
-        )
-        persistent_temp_dir = tempfile.mkdtemp(prefix="g3m-update-persistent-")
-        persistent_new_path = os.path.join(
-            persistent_temp_dir, os.path.basename(new_content_path)
-        )
-        if system == "Darwin":
-            shutil.copytree(new_content_path, persistent_new_path)
-        else:
-            shutil.copy2(new_content_path, persistent_new_path)
-            os.chmod(persistent_new_path, 0o700)
-        return persistent_new_path
-
-    def _build_unix_updater_script(
-        self, current_path: str, new_path: str, system: str
-    ) -> tuple[str, str]:
-        updater_script_path = os.path.join(
-            tempfile.gettempdir(), f"g3m_updater_{int(time.time())}.sh"
-        )
-        safe_current = current_path.replace("'", "'\\''")
-        safe_new = new_path.replace("'", "'\\''")
-        launch_cmd = 'open "$OLD_PATH"' if system == "Darwin" else '"$OLD_PATH" &'
-        script_content = f"""#!/bin/bash
-PID={os.getpid()}
-OLD_PATH='{safe_current}'
-NEW_PATH='{safe_new}'
-BACKUP_PATH="${{OLD_PATH}}.old"
-TEMP_DIR='{os.path.dirname(new_path).replace("'", "'\\''")}'
-LOG_FILE="/tmp/g3m_update.log"
-
-while kill -0 "$PID" 2>/dev/null; do sleep 0.5; done
-rm -rf "$BACKUP_PATH" 2>> "$LOG_FILE"
-if [ -e "$OLD_PATH" ]; then mv "$OLD_PATH" "$BACKUP_PATH" 2>> "$LOG_FILE" || exit 1; fi
-if ! mv -f "$NEW_PATH" "$OLD_PATH" 2>> "$LOG_FILE"; then
-  if [ -e "$BACKUP_PATH" ]; then mv -f "$BACKUP_PATH" "$OLD_PATH" 2>> "$LOG_FILE"; fi
-  exit 1
-fi
-chmod -R u+rwX,go+rX "$OLD_PATH" 2>> "$LOG_FILE" || true
-if [[ "$OSTYPE" == "darwin"* ]]; then
-  xattr -r -d com.apple.quarantine "$OLD_PATH" 2>> "$LOG_FILE" || true
-fi
-if ! ({launch_cmd}) >> "$LOG_FILE" 2>&1; then
-  rm -rf "$OLD_PATH" 2>> "$LOG_FILE"
-  if [ -e "$BACKUP_PATH" ]; then mv -f "$BACKUP_PATH" "$OLD_PATH" 2>> "$LOG_FILE"; fi
-  exit 1
-fi
-(sleep 10; rm -rf "$BACKUP_PATH" "$TEMP_DIR" "$0") >/dev/null 2>&1 &
+            action = """
+    $argsList = '/SILENT /NORESTART /DIR="' + [IO.Path]::GetDirectoryName($target) + '"'
+    if ($writable) {
+        [IO.File]::Copy($target, $backup)
+        $argsList += ' /CURRENTUSER /G3MUPDATE=1'
+        $setup = Start-Process -FilePath $payload -ArgumentList $argsList -Wait -PassThru
+    } else {
+        $setup = Start-Process -FilePath $payload -ArgumentList $argsList -Verb RunAs -Wait -PassThru
+    }
+    if ($setup.ExitCode -ne 0) { throw 'Setup failed' }
 """
-        return updater_script_path, script_content
-
-    def _perform_unix_update(self, current_path: str, new_path: str):
-        system = platform.system()
-        target_dir = os.path.dirname(current_path)
-        if not os.access(target_dir, os.W_OK):
-            error_msg = tr(
-                "errors.update_permission_error_no_write_access", path=target_dir
-            )
-            logger.error("[UPDATE] %s", error_msg)
-            raise PermissionError(error_msg)
-        updater_script_path, script_content = self._build_unix_updater_script(
-            current_path, new_path, system
+        else:
+            payload = extracted / "G3M.exe"
+            action = """
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            [IO.File]::Replace($payload, $target, $backup)
+            break
+        } catch [IO.IOException] {
+            if ($attempt -ge 40) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+"""
+        if not payload.is_file():
+            raise AppError("errors.exe_not_found_in_archive")
+        script = (
+            """
+$ErrorActionPreference = 'Stop'
+$target = $env:G3M_TARGET
+$payload = $env:G3M_PAYLOAD
+$backup = [IO.Path]::Combine($env:G3M_STAGE, 'original')
+$writable = [IO.Path]::GetDirectoryName($env:G3M_STAGE) -eq [IO.Path]::GetDirectoryName($target)
+Wait-Process -Id $env:G3M_PID -ErrorAction SilentlyContinue
+$failure = 'replace'
+try {
+"""
+            + action
+            + """
+    $failure = 'start'
+    $child = Start-Process -FilePath $target -PassThru
+    if ($child.WaitForExit(3000) -and $child.ExitCode -ne 0) { throw 'Startup failed' }
+} catch {
+    $env:G3M_UPDATE_FAILED = $failure
+    if ([IO.File]::Exists($backup)) {
+        [IO.File]::Copy($backup, $target, $true)
+    }
+    Start-Process -FilePath $target
+}
+Remove-Item -LiteralPath $env:G3M_STAGE -Recurse -Force
+"""
         )
-        with open(updater_script_path, "w", encoding="utf-8") as file_obj:
-            file_obj.write(script_content)
-        os.chmod(updater_script_path, 0o700)
-        logger.info("[UPDATE] Launching updater script %s", updater_script_path)
-        try:
-            process = Popen(
-                ["/bin/bash", updater_script_path],
-                start_new_session=True,
-                stdin=DEVNULL,
-                stdout=DEVNULL,
-                stderr=DEVNULL,
-                env=build_external_process_env(system=system),
+        return Popen(
+            [
+                os.path.join(
+                    os.environ["SYSTEMROOT"],
+                    "System32",
+                    "WindowsPowerShell",
+                    "v1.0",
+                    "powershell.exe",
+                ),
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                script,
+            ],
+            env=dict(
+                os.environ,
+                G3M_PID=str(os.getpid()),
+                G3M_TARGET=str(target),
+                G3M_PAYLOAD=str(payload),
+                G3M_STAGE=str(extracted.parent),
+                PYINSTALLER_RESET_ENVIRONMENT="1",
+            ),
+            stdin=DEVNULL,
+            stdout=DEVNULL,
+            stderr=DEVNULL,
+        )
+
+    @staticmethod
+    def _unix_script() -> str:
+        return """
+pid=$1
+target=$2
+payload=$3
+stage=$4
+binary=$5
+backup="$stage/original"
+failure=replace
+while kill -0 "$pid" 2>/dev/null; do sleep 0.5; done
+if mv "$target" "$backup"; then
+    if mv "$payload" "$target"; then
+        "$target$binary" &
+        child=$!
+        sleep 3
+        if kill -0 "$child" 2>/dev/null || wait "$child"; then
+            rm -rf "$stage"
+            exit 0
+        fi
+        failure=start
+        mv "$target" "$payload" || exit 1
+    fi
+    mv "$backup" "$target" || exit 1
+fi
+rm -rf "$stage"
+export G3M_UPDATE_FAILED="$failure"
+exec "$target$binary"
+"""
+
+    def _launch_unix_update(self, target: Path, extracted: Path, system: str):
+        binary = ""
+        if system == "Darwin":
+            payload = extracted / "G3M.app"
+            binary = "/Contents/MacOS/G3M"
+            if not (payload / binary.lstrip("/")).is_file():
+                raise AppError("errors.app_not_found_after_unpack")
+            run(
+                ["/usr/bin/xattr", "-rd", "com.apple.quarantine", str(payload)],
+                check=False,
             )
-            background_operations.track_process(process, cancel=lambda: None)
-        except Exception:
-            with contextlib.suppress(OSError):
-                os.remove(updater_script_path)
-            raise
-        self.status_changed.emit(tr("status.restarting"), UI_COLORS["status_success"])
-        self.quit_requested.emit()
+        else:
+            payload = extracted / "archive_content" / "G3M"
+            if not payload.is_file():
+                raise AppError("errors.executable_not_found_after_unpack")
+            payload.chmod(0o755)
+        env = build_external_process_env(system=system) or os.environ.copy()
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+        return Popen(
+            [
+                "/bin/bash",
+                "-c",
+                self._unix_script(),
+                "g3m-update",
+                str(os.getpid()),
+                str(target),
+                str(payload),
+                str(extracted.parent),
+                binary,
+            ],
+            start_new_session=True,
+            stdin=DEVNULL,
+            stdout=DEVNULL,
+            stderr=DEVNULL,
+            env=env,
+        )
 
     def _update_worker(self, update_info):
-        installer_launched = False
+        stage = None
+        launched = False
         try:
-            logger.info(
-                "[UPDATE] Starting update process for version %s",
-                update_info["version"],
-            )
             system = platform.system()
-            if system == "Windows":
-                tmp_dir = tempfile.mkdtemp(prefix="g3m-update-")
-                try:
-                    archive_path = self._download_archive(update_info, tmp_dir)
-                    self.status_changed.emit(
-                        tr("status.unpacking_and_installing"), UI_COLORS["status_warning"]
-                    )
-                    extraction_dir = os.path.join(tmp_dir, "extracted")
-                    self._extract_archive(system, archive_path, extraction_dir)
-                    installer_launched = self._launch_windows_installer(extraction_dir)
-                except Exception:
-                    shutil.rmtree(tmp_dir, ignore_errors=True)
+            target = Path(sys.executable).resolve()
+            if not getattr(sys, "frozen", False):
+                raise AppError("errors.app_path_not_found")
+            if system == "Darwin":
+                bundle = next(
+                    (parent for parent in target.parents if parent.suffix == ".app"),
+                    None,
+                )
+                if not bundle or "AppTranslocation" in target.parts:
+                    raise AppError("errors.app_path_not_found")
+                target = bundle
+            installed = system == "Windows" and self._windows_installed(target)
+            if not installed and not os.access(target.parent, os.W_OK):
+                raise AppError(
+                    "errors.update_permission_error_no_write_access",
+                    path=str(target.parent),
+                )
+            try:
+                stage = Path(tempfile.mkdtemp(prefix="g3m-update-", dir=target.parent))
+            except PermissionError:
+                if not installed:
                     raise
-                return
-            with tempfile.TemporaryDirectory(prefix="g3m-update-") as tmp_dir:
-                archive_path = self._download_archive(update_info, tmp_dir)
-                self.status_changed.emit(
-                    tr("status.unpacking_and_installing"), UI_COLORS["status_warning"]
+                stage = Path(tempfile.mkdtemp(prefix="g3m-update-"))
+            archive = self._download_archive(update_info, str(stage))
+            self.status_changed.emit(
+                tr("status.unpacking_and_installing"), UI_COLORS["status_warning"]
+            )
+            extracted = stage / "extracted"
+            self._extract_archive(system, archive, str(extracted))
+            if system == "Windows":
+                process = self._launch_windows_update(
+                    target, extracted, installed, update_info["version"]
                 )
-                extraction_dir = os.path.join(tmp_dir, "extracted")
-                self._extract_archive(system, archive_path, extraction_dir)
-                replace_target = self._get_replace_target(system)
-                staged_content_path = self._stage_unix_content(system, extraction_dir)
-                logger.info(
-                    "[UPDATE] Unix update: Replacing %s with %s",
-                    replace_target,
-                    staged_content_path,
-                )
-                self._perform_unix_update(replace_target, staged_content_path)
+            else:
+                process = self._launch_unix_update(target, extracted, system)
+            launched = True
+            background_operations.track_process(process, cancel=lambda: None)
+            self.status_changed.emit(
+                tr("status.restarting"), UI_COLORS["status_success"]
+            )
+            self.quit_requested.emit()
         except PermissionError as e:
             logger.error(
                 "[UPDATE] Permission error during update: %s", e, exc_info=True
@@ -512,20 +557,14 @@ fi
                 tr("errors.update_could_not_complete", error=formatted_error)
             )
         finally:
-            if not installer_launched:
-                logger.info("[UPDATE] Update process finished")
+            if not launched:
+                if stage is not None:
+                    shutil.rmtree(stage, ignore_errors=True)
                 self.update_finished.emit()
-            else:
-                logger.info("[UPDATE] Installer launched, launcher closing")
 
     @staticmethod
     def _format_update_worker_error(error: Exception) -> str:
-        try:
-            import requests
-        except Exception:
-            requests = None
-
-        if requests is not None and isinstance(error, requests.RequestException):
+        if isinstance(error, requests.RequestException):
             return format_network_error(error)
         if isinstance(error, (FileNotFoundError, PermissionError)):
             return format_filesystem_error(error)

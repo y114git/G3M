@@ -104,6 +104,22 @@ def on_refresh_settings_loaded(app, success: bool) -> None:
     _check_for_app_update(app)
 
 
+def check_updates_manually(app) -> None:
+    from config.config import UI_COLORS
+
+    def checked(success):
+        if not success:
+            _safe_update_status(app, tr("status.global_settings_load_failed"), UI_COLORS["status_error"])
+        elif app.app_state.game_is_running or is_game_running():
+            _safe_update_status(app, tr("errors.game_running"), UI_COLORS["status_warning"])
+        elif app.app_state.update_in_progress:
+            _safe_update_status(app, tr("status.update_available"), UI_COLORS["status_info"])
+        else:
+            app.update_checker.check_for_updates(manual=True)
+
+    reload_global_settings(app, checked, force_refresh=True)
+
+
 def _check_for_app_update(app) -> None:
     # An app update must not restart G3M while it still has to restore the game's files.
     if not is_game_running():
@@ -146,9 +162,19 @@ def reload_global_settings(app, callback=None, *, force_refresh: bool = False):
         _run_global_settings_callback(callback, False)
         return
     if getattr(app.app_state, "global_settings_load_in_progress", False):
-        _run_global_settings_callback(callback, True)
+        if callback:
+            app.app_state.global_settings_callbacks.append(callback)
         return
     app.app_state.global_settings_load_in_progress = True
+    app.app_state.global_settings_callbacks = [callback]
+
+    def notify(success):
+        app.app_state.global_settings_load_in_progress = False
+        callbacks = app.app_state.global_settings_callbacks
+        app.app_state.global_settings_callbacks = []
+        for pending in callbacks:
+            _run_global_settings_callback(pending, success)
+
     if not isinstance(app, QObject):
         success = False
         try:
@@ -165,8 +191,7 @@ def reload_global_settings(app, callback=None, *, force_refresh: bool = False):
             logger.warning("reload_global_settings: %s", e)
             success = False
         finally:
-            _run_global_settings_callback(callback, success)
-            app.app_state.global_settings_load_in_progress = False
+            notify(success)
         return
     dynamic_app = cast(Any, app)
     worker = _GlobalSettingsWorker(dynamic_app.app_state, parent=app)
@@ -175,9 +200,8 @@ def reload_global_settings(app, callback=None, *, force_refresh: bool = False):
         try:
             if success:
                 store_global_settings(dynamic_app, data)
-            _run_global_settings_callback(callback, success)
+            notify(success)
         finally:
-            dynamic_app.app_state.global_settings_load_in_progress = False
             retire_qthread(worker)
 
     worker.result_ready.connect(_on_finished)
@@ -278,13 +302,11 @@ def prompt_for_update(app, update_info):
     update_message += tr("dialogs.want_download_install_now") + tr(
         "dialogs.app_will_restart"
     )
-    if app.feedback_service.ask_question(
-        "status.update_available",
-        "status.update_available",
-        update_message,
-        True,
-        details_is_html=True,
-    ):
+    choice = app.feedback_service.ask_update(update_message)
+    if choice == "skip":
+        app.app_state.local_config["skipped_update_version"] = update_info["version"]
+        app.settings_service.write_local_config()
+    if choice == "install":
         if hasattr(app, "_perform_update_ui_prep"):
             app._perform_update_ui_prep()
         app.update_checker.perform_update(update_info)

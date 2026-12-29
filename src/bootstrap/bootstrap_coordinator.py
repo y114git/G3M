@@ -145,6 +145,10 @@ class BootstrapCoordinator:
     def _finalize_window_display(self) -> None:
         self.window_shown = True
         self._close_splash_and_show_launcher()
+        failure = os.environ.pop("G3M_UPDATE_FAILED", None)
+        if failure:
+            reason = "errors.update_start_failed" if failure == "start" else "errors.update_replace_failed"
+            QMessageBox.warning(self.instance, tr("errors.error"), tr(reason))
 
     def _on_initialization_finished(self) -> None:
         if self.window_shown:
@@ -401,6 +405,9 @@ class BootstrapCoordinator:
         window._set_checkbox_checked_silently(
             window.disable_background_checkbox,
             config.get("background_disabled", False),
+        )
+        window._set_checkbox_checked_silently(
+            window.auto_update_checkbox, config.get("auto_update_check", True)
         )
         window._set_checkbox_checked_silently(
             window.beta_updates_checkbox, config.get("beta_updates_enabled", False)

@@ -209,6 +209,23 @@ class FeedbackManager(QObject):
         reply = msg_box.exec()
         return reply == QMessageBox.StandardButton.Yes
 
+    def ask_update(self, details: str) -> str:
+        if not self._should_show_dialog():
+            return "later"
+        box = QMessageBox(self.parent_widget)
+        box.translator = self._tr
+        box.setIcon(QMessageBox.Icon.Question)
+        box.set_localized_title("status.update_available")
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(details)
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        skip = box.add_localized_button("dialogs.skip_version", QMessageBox.ButtonRole.ActionRole)
+        box.setDefaultButton(QMessageBox.StandardButton.Yes)
+        box.setEscapeButton(QMessageBox.StandardButton.No)
+        if box.exec() == QMessageBox.StandardButton.Yes:
+            return "install"
+        return "skip" if box.clickedButton() is skip else "later"
+
     def ask_text_question(
         self, title: str, message: str, *, default_yes: bool = False
     ) -> bool:

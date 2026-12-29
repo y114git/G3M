@@ -1,15 +1,25 @@
 """Unit tests for test update flow."""
 
+import hashlib
 import logging
 import os
+import shutil
+import subprocess
 import sys
-import types
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from itertools import pairwise
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+import requests
 
 from config.config import APP_VERSION
+from models.exceptions import AppError
+from services import updatecheck_service as updates
+from utils.path_utils import version_sort_key
 
 
 def test_get_update_info_returns_platform_specific_payload(app_state, monkeypatch):
@@ -67,7 +77,9 @@ def test_get_platform_key_normalizes_windows_and_linux_arm64(app_state, monkeypa
     assert checker._get_platform_key("Darwin") == "macos-arm64"
 
 
-def test_check_for_updates_suppresses_status_update_failure_on_error(app_state, monkeypatch):
+def test_check_for_updates_suppresses_status_update_failure_on_error(
+    app_state, monkeypatch
+):
     """Checks that a broken status label does not crash failed update checks."""
     from services.updatecheck_service import UpdateChecker
 
@@ -83,21 +95,6 @@ def test_check_for_updates_suppresses_status_update_failure_on_error(app_state, 
     checker.check_for_updates()
 
     feedback_service.update_status.assert_called_once()
-
-
-def test_build_unix_updater_script_contains_backup_restore(app_state):
-    """Checks that building unix updater script contains backup restore."""
-    from services.updatecheck_service import UpdateChecker
-
-    checker = UpdateChecker(app_state=app_state, feedback_service=Mock())
-
-    _, script = checker._build_unix_updater_script(
-        "/app/G3M", os.path.join("tmp", "G3M.new"), "Linux"
-    )
-
-    assert 'BACKUP_PATH="${OLD_PATH}.old"' in script
-    assert 'mv "$OLD_PATH" "$BACKUP_PATH"' in script
-    assert 'mv -f "$BACKUP_PATH" "$OLD_PATH"' in script
 
 
 def test_prompt_for_update_queues_when_game_is_running():
@@ -123,7 +120,7 @@ def test_prompt_for_update_reject_ignores_broken_status_feedback():
     app.app_state.update_in_progress = False
     app.app_state.game_is_running = False
     app.app_state.pending_announce_check = False
-    app.feedback_service.ask_question.return_value = False
+    app.feedback_service.ask_update.return_value = "later"
     app.feedback_service.update_status.side_effect = RuntimeError("status deleted")
     app._localized_value.return_value = "Notes"
 
@@ -194,73 +191,6 @@ def test_announce_poll_warning_failure_returns_false(monkeypatch, caplog):
     assert "Update presenter: warning dialog failed" in caplog.text
 
 
-def test_windows_installer_waits_for_clean_launcher_exit(app_state, monkeypatch, tmp_path):
-    """The elevated helper starts setup only after the launcher has exited."""
-    from services import updatecheck_service
-    from services.updatecheck_service import UpdateChecker
-
-    checker = UpdateChecker(app_state=app_state, feedback_service=Mock())
-    monkeypatch.setattr(
-        checker,
-        "_find_windows_installer",
-        Mock(return_value="C:/Temp/G3M-Installer.exe"),
-    )
-    monkeypatch.setitem(
-        sys.modules,
-        "ctypes",
-        types.SimpleNamespace(
-            windll=types.SimpleNamespace(
-                shell32=types.SimpleNamespace(ShellExecuteW=Mock(return_value=33))
-            )
-        ),
-    )
-    monkeypatch.setattr(updatecheck_service.tempfile, "gettempdir", lambda: str(tmp_path))
-    monkeypatch.setattr(updatecheck_service.time, "monotonic_ns", lambda: 1)
-
-    assert checker._launch_windows_installer("C:/Temp/extracted") is True
-    script_path = tmp_path / f"g3m_updater_{os.getpid()}_1.cmd"
-    script = script_path.read_text(encoding="ascii")
-    shell_execute = sys.modules["ctypes"].windll.shell32.ShellExecuteW
-    assert shell_execute.call_args.args == (
-        None,
-        "runas",
-        os.environ.get("COMSPEC", "cmd.exe"),
-        f'/d /c ""{script_path}" "C:/Temp/G3M-Installer.exe" "C:/Temp""',
-        "C:/Temp",
-        0,
-    )
-    assert f'set "G3M_PID={os.getpid()}"' in script
-    assert 'set "INSTALLER=%~1"' in script
-    assert 'set "UPDATE_DIR=%~2"' in script
-    assert "C:/Temp/G3M-Installer.exe" not in script
-    assert ":wait_for_g3m" in script
-    assert 'start "" /wait "%INSTALLER%"' in script
-    assert 'rmdir /s /q "%UPDATE_DIR%"' in script
-    assert not hasattr(checker, "_force_exit_after_installer_launch")
-
-
-def test_windows_update_keeps_installer_staging_for_its_helper(
-    app_state, monkeypatch, tmp_path
-):
-    """The helper, not the update worker, owns cleanup after setup starts."""
-    from services import updatecheck_service
-    from services.updatecheck_service import UpdateChecker
-
-    staging_dir = tmp_path / "staging"
-    staging_dir.mkdir()
-    checker = UpdateChecker(app_state=app_state, feedback_service=Mock())
-    checker._download_archive = Mock(return_value=str(staging_dir / "update.zip"))
-    checker._extract_archive = Mock()
-    checker._launch_windows_installer = Mock(return_value=True)
-    monkeypatch.setattr(updatecheck_service.platform, "system", lambda: "Windows")
-    monkeypatch.setattr(updatecheck_service.tempfile, "mkdtemp", lambda **_kwargs: str(staging_dir))
-
-    checker._update_worker({"version": "9.9.9"})
-
-    checker._launch_windows_installer.assert_called_once_with(str(staging_dir / "extracted"))
-    assert staging_dir.is_dir()
-
-
 def test_update_check_before_server_settings_is_repeated_when_they_arrive(app_state):
     from services.updatecheck_service import UpdateChecker
 
@@ -287,7 +217,9 @@ def _app(settings, monkeypatch, *, game_running=False, initialized=True):
     announce = Mock()
     monkeypatch.setattr(update_presenter, "check_and_show_announce", announce)
     app = SimpleNamespace(
-        app_state=SimpleNamespace(global_settings=settings, initialization_completed=initialized),
+        app_state=SimpleNamespace(
+            global_settings=settings, initialization_completed=initialized
+        ),
         update_checker=Mock(),
     )
     return app, announce
@@ -297,7 +229,13 @@ def _app(settings, monkeypatch, *, game_running=False, initialized=True):
     ("old", "new", "game_running", "initialized", "checks"),
     [
         (_settings("1.0.0"), _settings("9.9.9"), False, True, 1),
-        (_settings("9.9.9"), {**_settings("9.9.9"), "announce": {"version": 2}}, False, True, 0),
+        (
+            _settings("9.9.9"),
+            {**_settings("9.9.9"), "announce": {"version": 2}},
+            False,
+            True,
+            0,
+        ),
         (_settings("1.0.0"), _settings("9.9.9"), True, True, 0),
         (_settings("1.0.0"), _settings("9.9.9"), False, False, 0),
     ],
@@ -316,7 +254,9 @@ def test_new_launcher_entry_from_a_settings_sync_triggers_an_update_check(
 
 
 @pytest.mark.parametrize(("game_running", "checks"), [(False, 1), (True, 0)])
-def test_refresh_checks_for_an_update_once_the_server_settings_are_loaded(monkeypatch, game_running, checks):
+def test_refresh_checks_for_an_update_once_the_server_settings_are_loaded(
+    monkeypatch, game_running, checks
+):
     from presentation import update_presenter
 
     app, announce = _app(_settings("9.9.9"), monkeypatch, game_running=game_running)
@@ -326,3 +266,371 @@ def test_refresh_checks_for_an_update_once_the_server_settings_are_loaded(monkey
 
     assert app.update_checker.check_for_updates.call_count == checks * 2
     announce.assert_called_once_with(app, force_check=True)
+
+
+RELEASE = (
+    "https://github.com/y114git/G3M/releases/download/9.9.9/G3M-Linux-x86_64-9.9.9.zip"
+)
+ASSET = "https://release-assets.githubusercontent.com/github-production-release-asset/1037353461/abc-123"
+
+
+def test_version_order():
+    assert version_sort_key("V3.4.9") == version_sort_key("3.4.9+build")
+    versions = ["3.4.8", "v3.4.9-beta.2", "3.4.9-beta.10", "3.4.9", "3.4.10"]
+    assert all(version_sort_key(a) < version_sort_key(b) for a, b in pairwise(versions))
+
+
+@pytest.fixture
+def checker(app_state):
+    return updates.UpdateChecker(app_state, Mock())
+
+
+@pytest.mark.parametrize("installed", [True, False])
+def test_windows_feed_uses_matching_metadata(checker, monkeypatch, installed):
+    monkeypatch.setattr(updates, "ARCH", "AMD64")
+    monkeypatch.setattr(checker, "_windows_installed", lambda _: installed)
+    urls = {"windows-x86_64": "setup", "windows-x86_64-portable": "portable"}
+    checker.app_state.global_settings = {
+        "launcher_files": {
+            "version": "9.9.9",
+            "urls": urls,
+            "size": dict.fromkeys(urls, 10),
+            "sha256": urls,
+        }
+    }
+    info = checker.get_update_info(system="Windows")
+    assert info["url"] == info["sha256"] == ("setup" if installed else "portable")
+    assert info["size"] == 10
+    del urls["windows-x86_64-portable"]
+    if not installed:
+        assert checker.get_update_info(system="Windows") is None
+
+
+def test_skip_and_disable_do_not_block_manual_checks(checker, monkeypatch):
+    from presentation import update_presenter
+
+    monkeypatch.setattr(update_presenter, "is_game_running", lambda: False)
+    app = Mock(app_state=checker.app_state, update_checker=checker)
+    app.app_state.game_is_running = app.app_state.update_in_progress = False
+    app.feedback_service.ask_update.return_value = "skip"
+    app._localized_value.return_value = "Notes"
+    update_presenter.prompt_for_update(app, {"version": "9.9.9"})
+    app.settings_service.write_local_config.assert_called_once()
+    offered = Mock()
+    checker.update_available.connect(offered)
+    monkeypatch.setattr(
+        checker, "get_update_info", Mock(return_value={"version": "v9.9.9"})
+    )
+    checker.check_for_updates()
+    offered.assert_not_called()
+    checker.get_update_info.return_value = {"version": "10.0.0"}
+    checker.check_for_updates()
+    offered.assert_called_once()
+    app.app_state.local_config["auto_update_check"] = False
+    checker.check_for_updates()
+    assert checker.get_update_info.call_count == 2
+    checker.get_update_info.return_value = {"version": "9.9.9"}
+    monkeypatch.setattr(
+        update_presenter,
+        "reload_global_settings",
+        lambda _, callback, **kwargs: callback(True),
+    )
+    update_presenter.check_updates_manually(app)
+    offered.assert_called_with({"version": "9.9.9"})
+
+
+@pytest.fixture
+def fake_release(monkeypatch):
+    data = SimpleNamespace(location=ASSET, length=3, calls=[])
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/redirect":
+                self.send_response(302)
+                self.send_header("Location", data.location)
+            else:
+                self.send_response(200)
+                if data.length is not None:
+                    self.send_header("Content-Length", str(data.length))
+            self.end_headers()
+            if self.path != "/redirect":
+                self.wfile.write(b"zip")
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server, requests.Session() as session:
+        session.trust_env = False
+
+        def get(url, **options):
+            data.calls.append(url)
+            path = "redirect" if url == RELEASE else "asset"
+            return session.get(
+                f"http://127.0.0.1:{server.server_port}/{path}", **options
+            )
+
+        monkeypatch.setattr(updates, "get_session", lambda _: SimpleNamespace(get=get))
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,))
+        thread.start()
+        try:
+            yield data
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_download_verifies_release_and_redirect(checker, tmp_path, fake_release):
+    info = {
+        "version": "9.9.9",
+        "url": RELEASE,
+        "size": 3,
+        "sha256": hashlib.sha256(b"zip").hexdigest(),
+    }
+    assert Path(checker._download_archive(info, str(tmp_path))).read_bytes() == b"zip"
+    assert fake_release.calls == [RELEASE, ASSET]
+
+
+def test_download_without_size_or_hash(checker, tmp_path, fake_release):
+    fake_release.length = None
+    info = {"version": "9.9.9", "url": RELEASE}
+    assert Path(checker._download_archive(info, str(tmp_path))).read_bytes() == b"zip"
+
+
+@pytest.mark.parametrize("arch", ["x86_64", "arm64"])
+def test_portable_uses_sibling_archive_from_setup_only_feed(checker, monkeypatch, arch):
+    monkeypatch.setattr(updates, "ARCH", arch)
+    monkeypatch.setattr(checker, "_windows_installed", lambda _: False)
+    key = f"windows-{arch}"
+    url = RELEASE.replace("Linux-x86_64", f"Windows-{arch}-Setup")
+    checker.app_state.global_settings = {
+        "launcher_files": {"version": "9.9.9", "urls": {key: url}, "size": {key: 42}}
+    }
+    info = checker.get_update_info(system="Windows")
+    assert info["url"] == url.replace("-Setup-", "-")
+    assert "size" not in info
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        ASSET,
+        RELEASE.replace("https:", "http:"),
+        RELEASE.replace("G3M/", "G3MTool/"),
+        RELEASE.replace("github.com", "github.com@other.org"),
+    ],
+)
+def test_reject_untrusted_release_before_request(checker, url):
+    session = Mock()
+    with pytest.raises(AppError):
+        checker._release_response(session, url)
+    session.get.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", ["redirect", "short", "size", "hash"])
+def test_failed_download_cleans_stage(
+    checker, tmp_path, monkeypatch, fake_release, failure
+):
+    monkeypatch.setattr(updates.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "G3M"))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    if failure == "redirect":
+        fake_release.location = ASSET.replace("1037353461", "42")
+    if failure == "short":
+        fake_release.length = 5
+    extra = (
+        {"size": 4}
+        if failure == "size"
+        else {"sha256": "0" * 64}
+        if failure == "hash"
+        else {}
+    )
+    checker._extract_archive = Mock()
+    error = Mock()
+    checker.update_error.connect(error)
+    checker._update_worker({"version": "9.9.9", "url": RELEASE, **extra})
+    assert len(fake_release.calls) == (1 if failure == "redirect" else 2)
+    checker._extract_archive.assert_not_called()
+    error.assert_called_once()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("system", ["Linux", "Darwin"])
+def test_permission_checked_before_download(checker, tmp_path, monkeypatch, system):
+    monkeypatch.setattr(updates.platform, "system", lambda: system)
+    monkeypatch.setattr(
+        sys, "executable", str(tmp_path / "G3M.app" / "Contents" / "MacOS" / "G3M")
+    )
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(os, "access", lambda *_: False)
+    checker._download_archive = Mock()
+    checker._update_worker({"version": "9.9.9"})
+    checker._download_archive.assert_not_called()
+
+
+@pytest.mark.parametrize("installed", [True, False])
+def test_windows_helper_keeps_install_kind(checker, tmp_path, monkeypatch, installed):
+    monkeypatch.setattr(updates, "ARCH", "AMD64")
+    monkeypatch.setenv("SYSTEMROOT", str(tmp_path))
+    launch = Mock()
+    monkeypatch.setattr(updates, "Popen", launch)
+    target = tmp_path / "Custom folder" / "G3M.exe"
+    extracted = tmp_path / "stage" / "extracted"
+    extracted.mkdir(parents=True)
+    payload = extracted / ("G3M_setup_9.9.9_x86_64.exe" if installed else "G3M.exe")
+    payload.touch()
+    with pytest.raises(AppError):
+        checker._launch_windows_update(target, extracted, not installed, "9.9.9")
+    checker._launch_windows_update(target, extracted, installed, "9.9.9")
+    script = launch.call_args.args[0][-1]
+    assert launch.call_args.kwargs["env"]["G3M_TARGET"] == str(target)
+    assert ("-Verb RunAs" in script) == installed
+    assert ("/SILENT /NORESTART /DIR=" in script) == installed
+    assert ("[IO.File]::Replace" in script) != installed
+    assert "Wait-Process" in script
+
+
+@pytest.mark.parametrize("failure", ["move", "launch", "success"])
+def test_unix_helper_restarts_and_cleans(checker, tmp_path, failure):
+    bash = (
+        "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else shutil.which("bash")
+    )
+    if not bash or not Path(bash).exists():
+        pytest.skip("bash unavailable")
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    target = tmp_path / (
+        "old 'copy' æ 100%" if os.name == "nt" else """old 'copy' "æ" 100%"""
+    )
+    target.write_bytes(b'#!/bin/bash\necho "$G3M_UPDATE_FAILED" > restored\n')
+    target.chmod(0o700)
+    payload = stage / "new"
+    if failure != "move":
+        payload.write_bytes(
+            b"#!/bin/bash\nexit 1\n"
+            if failure == "launch"
+            else b"#!/bin/bash\necho ok > started\n"
+        )
+        payload.chmod(0o700)
+    subprocess.run(
+        [
+            bash,
+            "-c",
+            checker._unix_script(),
+            "test",
+            "99999999",
+            f"./{target.name}",
+            "stage/new",
+            "stage",
+            "",
+        ],
+        cwd=tmp_path,
+        check=True,
+        timeout=15,
+    )
+    assert not stage.exists()
+    if failure == "success":
+        assert (tmp_path / "started").exists()
+        assert not (tmp_path / "restored").exists()
+    else:
+        reason = "replace" if failure == "move" else "start"
+        assert (tmp_path / "restored").read_text().strip() == reason
+
+
+@pytest.fixture(scope="module")
+def dummy_programs(tmp_path_factory):
+    compiler = Path(
+        os.environ["SYSTEMROOT"], "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    )
+    if not compiler.exists():
+        pytest.skip("Windows .NET Framework compiler unavailable")
+    root = tmp_path_factory.mktemp("programs")
+    source = root / "app.cs"
+    source.write_text(
+        """
+using System;
+using System.IO;
+class App {
+    static int Main(string[] args) {
+        string path = Environment.GetEnvironmentVariable("G3M_TARGET");
+        if (args.Length > 0) {
+            File.WriteAllLines(path + ".args", args);
+            File.Copy(path + ".new", path, true);
+            return Environment.GetEnvironmentVariable("FAIL_SETUP") == "1" ? 1 : 0;
+        }
+        string failure = Environment.GetEnvironmentVariable("G3M_UPDATE_FAILED");
+#if OLD
+        File.WriteAllText(path + ".old", failure);
+        return 0;
+#else
+        File.WriteAllText(path + ".started", path);
+        return Environment.GetEnvironmentVariable("FAIL_START") == "1" ? 1 : 0;
+#endif
+    }
+}
+""",
+        encoding="utf-8",
+    )
+    for name in ("OLD", "NEW"):
+        subprocess.run(
+            [
+                compiler,
+                "/nologo",
+                "/target:winexe",
+                f"/define:{name}",
+                f"/out:{root / name}.exe",
+                source,
+            ],
+            check=True,
+        )
+    return root
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell")
+@pytest.mark.parametrize(
+    ("installed", "failure"),
+    [(True, ""), (False, ""), (True, "replace"), (True, "start"), (False, "start")],
+)
+def test_windows_swap_in_custom_folder(
+    checker, tmp_path, monkeypatch, dummy_programs, installed, failure, qtbot
+):
+    from zipfile import ZipFile
+
+    target = tmp_path / "custom & 'æ' %TEMP% 你好" / "G3M.exe"
+    target.parent.mkdir()
+    shutil.copyfile(dummy_programs / "OLD.exe", target)
+    shutil.copyfile(dummy_programs / "NEW.exe", str(target) + ".new")
+    stage = target.parent / "stage"
+    stage.mkdir()
+    archive = stage / "update.zip"
+    with ZipFile(archive, "w") as release:
+        release.write(
+            dummy_programs / "NEW.exe",
+            "G3M_setup_9.9.9_x86_64.exe" if installed else "G3M.exe",
+        )
+    extracted = stage / "extracted"
+    checker._extract_archive("Windows", str(archive), str(extracted))
+    launch = Mock()
+    monkeypatch.setattr(updates, "Popen", launch)
+    monkeypatch.setattr(updates, "ARCH", "AMD64")
+    checker._launch_windows_update(target, extracted, installed, "9.9.9")
+    command = launch.call_args.args[0]
+    env = launch.call_args.kwargs["env"]
+    env["G3M_PID"] = "99999999"
+    env["FAIL_SETUP"] = str(int(failure == "replace"))
+    env["FAIL_START"] = str(int(failure == "start"))
+    command[-1] = command[-1].replace("-Verb RunAs", "-Verb Invalid")
+    subprocess.run(command, cwd=tmp_path, env=env, check=True, timeout=60)
+    assert not stage.exists()
+    if installed:
+        assert Path(str(target) + ".args").read_text(encoding="utf-8").splitlines() == [
+            "/SILENT",
+            "/NORESTART",
+            f"/DIR={target.parent}",
+            "/CURRENTUSER",
+            "/G3MUPDATE=1",
+        ]
+    if failure:
+        assert target.read_bytes() == (dummy_programs / "OLD.exe").read_bytes()
+        restored = Path(str(target) + ".old")
+        qtbot.waitUntil(
+            lambda: restored.exists() and restored.read_text() == failure, timeout=10000
+        )
+    else:
+        assert Path(str(target) + ".started").read_text(encoding="utf-8") == str(target)

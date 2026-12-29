@@ -503,6 +503,12 @@ class SettingsViewBuilder:
                 language_combo.setCurrentIndex(language_combo.count() - 1)
         language_layout.addWidget(language_combo)
         cl.addWidget(language_container, alignment=Qt.AlignmentFlag.AlignCenter)
+        auto_update_checkbox = self._styled_checkbox(
+            tr("ui.auto_update_check"), config_key="auto_update_check"
+        )
+        cl.addWidget(auto_update_checkbox, alignment=Qt.AlignmentFlag.AlignCenter)
+        check_updates_button = self._styled_button(tr("ui.check_updates"))
+        cl.addWidget(check_updates_button, alignment=Qt.AlignmentFlag.AlignCenter)
         beta_updates_checkbox = self._styled_checkbox(
             tr("ui.beta_updates"), tr("tooltips.beta_updates"), "beta_updates_enabled"
         )
@@ -574,6 +580,8 @@ class SettingsViewBuilder:
 
         self.widgets["language_label"] = language_label
         self.widgets["language_combo"] = language_combo
+        self.widgets["auto_update_checkbox"] = auto_update_checkbox
+        self.widgets["check_updates_button"] = check_updates_button
         self.widgets["beta_updates_checkbox"] = beta_updates_checkbox
         self.widgets["fullscreen_checkbox"] = fullscreen_checkbox
         self.widgets["show_reset_buttons_checkbox"] = show_reset_buttons_checkbox
