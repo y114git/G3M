@@ -1736,6 +1736,26 @@ def test_a_chosen_info_document_survives_game_changes(qtbot, manual_parent, tmp_
         assert dialog._items["notes.txt"].text(1) == tr("ui.manual_install_info")
 
 
+def test_a_stopped_save_keeps_matches_replaceable(qtbot, manual_parent, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "ui.dialogs.manual_install.workers.detect_operations",
+        lambda *_args, **_kwargs: {"icon.png": {"type": "overwrite", "target": "${user_path}/icon.png"}},
+    )
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    for name in ("icon.png", "mine.png"):
+        (prepared / name).write_bytes(b"new")
+    dialog = ManualModInstallDialog(manual_parent, str(prepared))
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._detection_thread is None)
+    dialog._items["mine.png"].setText(2, str(tmp_path / "mine.png"))
+    monkeypatch.setattr(dialog, "_begin_save", lambda _configure: None)
+
+    dialog._checked_save(dict(dialog._assignments), "")
+
+    assert dialog._matched == {"icon.png"}
+
+
 def test_late_metadata_switches_the_game_and_redoes_only_untouched_matches(
     qtbot, manual_parent, tmp_path, monkeypatch
 ):

@@ -1478,8 +1478,10 @@ class ManualModInstallDialog(DynamicDialog):
             for entry in self._assignments.values():
                 entry.pop("source_hash", None)
                 entry.pop("target_hash", None)
+        matched = self._matched & assignments.keys()
         for relative, entry in assignments.items():
             self._assign(relative, entry)
+        self._matched |= matched
         self._begin_save(self._configure_after_save)
 
     def _begin_save(self, configure: bool) -> None:
