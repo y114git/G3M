@@ -617,6 +617,23 @@ class TestModWidgets:
         _drain_events(qapp)
         assert job.signals not in _compatibility_jobs._jobs
 
+    def test_compatibility_job_ends_quietly_when_the_app_released_its_signals(self, qapp, caplog):
+        from unittest.mock import patch
+
+        from PyQt6 import sip
+
+        from ui.widgets.mod.mod_card_widget import CompatibilityCheckJob
+
+        job = CompatibilityCheckJob(SimpleNamespace(id="gb_mod_123"))
+        sip.delete(job.signals)
+        with (
+            patch("ui.widgets.mod.mod_card_widget.get_mod_id", return_value="gb_mod_123"),
+            patch("adapters.gamebanana_adapter.GameBananaAPI.get_supported_files_for_mod", return_value={}) as check,
+        ):
+            job.run()
+        check.assert_called_once()
+        assert not [record for record in caplog.records if record.levelname == "WARNING"]
+
     def test_selected_mod_card_keeps_select_border_on_hover(self, qapp):
         """Checks that selected mod card keeps select border on hover."""
         from unittest.mock import patch

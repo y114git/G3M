@@ -76,9 +76,10 @@ class CompatibilityCheckJob(QRunnable):
         self.mod_data = mod_data
         self.signals = CompatibilityCheckJobSignals()
 
-    def _emit(self, signal, *args) -> None:
+    def _emit(self, name: str, *args) -> None:
         try:
-            signal.emit(*args)
+            # Looking up the signal of a released object raises too.
+            getattr(self.signals, name).emit(*args)
         except RuntimeError:
             logger.debug("Compatibility check finished after its UI was released")
 
@@ -95,14 +96,14 @@ class CompatibilityCheckJob(QRunnable):
             api = GameBananaAPI()
             itemtype = "Wip" if gb_type == "wip" else "Mod"
             compat = api.get_supported_files_for_mod(int(gb_id), itemtype=itemtype)
-            self._emit(self.signals.compatibility_checked, self.mod_data, compat)
+            self._emit("compatibility_checked", self.mod_data, compat)
         except Exception as e:
             logger.warning(
                 f"CompatibilityCheckJob: Error checking compatibility: {e}",
                 exc_info=True,
             )
         finally:
-            self._emit(self.signals.finished, self.mod_data)
+            self._emit("finished", self.mod_data)
             release_on_owner_thread(self.signals)
 
 
