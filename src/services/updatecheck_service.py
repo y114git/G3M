@@ -1,5 +1,6 @@
 """Application update checking and installation."""
 
+import base64
 import hashlib
 import logging
 import os
@@ -169,18 +170,6 @@ class UpdateChecker(QObject):
             # Keep updates working with settings created before architecture-specific URLs.
             key = key.removesuffix("-x86_64")
         download_url = urls.get(key)
-        if system == "Windows" and not self._windows_installed(Path(sys.executable)):
-            key = f"{platform_key}-portable"
-            # Older feeds only list Setup. Both archives share the release and version.
-            setup = f"G3M-Windows-{self._normalize_architecture(ARCH)}-Setup-"
-            if key in urls:
-                download_url = urls[key]
-            elif download_url and urlsplit(download_url).path.split("/")[-1].startswith(
-                setup
-            ):
-                download_url = download_url.replace(setup, setup.removesuffix("Setup-"))
-            else:
-                download_url = None
         if not download_url or not self._matches_version(download_url, remote_version):
             return None
         return {
@@ -231,32 +220,12 @@ class UpdateChecker(QObject):
         return normalized
 
     @staticmethod
-    def _windows_installed(target: Path) -> bool:
-        import winreg
-
-        # Inno escapes the opening brace in AppId, but can retain both closing braces.
-        uninstall = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6A8E9F32-1B3A-4F2F-9C0A-6E28B9B8C5D1}"
-        for suffix in ("}_is1", "_is1"):
-            try:
-                with winreg.OpenKey(
-                    winreg.HKEY_LOCAL_MACHINE,
-                    uninstall + suffix,
-                    0,
-                    winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
-                ) as key:
-                    folder, _ = winreg.QueryValueEx(key, "InstallLocation")
-            except FileNotFoundError:
-                continue
-            if folder and Path(folder).resolve() == target.resolve().parent:
-                return True
-        return False
-
-    @staticmethod
     def _release_response(session, url: str) -> requests.Response:
         for hop in range(6):
             address = urlsplit(url)
             release = address.netloc == "github.com" and re.fullmatch(
-                r"/y114git/G3M/releases/download/[a-zA-Z0-9][\w.-]*/G3M-[\w.-]+\.zip",
+                r"/y114git/G3M/releases/download/[a-zA-Z0-9][\w.-]*/"
+                r"G3M-(?:Windows|Linux|macOS)-(?:x86_64|x64|arm64)-v?\d[\w.-]*\.zip",
                 address.path,
             )
             # GitHub has moved its asset hosts before, so only the domain is fixed.
@@ -350,88 +319,107 @@ class UpdateChecker(QObject):
         except PermissionError as exc:
             raise AppError("errors.permission_denied", path=archive_path) from exc
 
-    def _launch_windows_update(self, target: Path, extracted: Path, installed: bool):
-        if installed:
-            payload = next(
-                extracted.glob("G3M_setup_*.exe"), extracted / "G3M_setup.exe"
-            )
-            action = """
-    $argsList = '/SILENT /NORESTART /DIR="' + [IO.Path]::GetDirectoryName($target) + '"'
-    [IO.File]::Copy($target, $backup)
-    if ($writable) {
-        $argsList += ' /CURRENTUSER /G3MUPDATE=1'
-        $setup = Start-Process -FilePath $payload -ArgumentList $argsList -Wait -PassThru
-    } else {
-        $setup = Start-Process -FilePath $payload -ArgumentList $argsList -Verb RunAs -Wait -PassThru
-    }
-    if ($setup.ExitCode -ne 0) { throw 'Setup failed' }
+    def _launch_windows_update(self, target: Path, extracted: Path, version: str):
+        payload = extracted / "G3M.exe"
+        if not payload.is_file():
+            raise AppError("errors.exe_not_found_in_archive")
+        stage = extracted.parent
+        backup = target.with_name(f"{stage.name}.exe")
+        with payload.open("rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        # Only the swap needs elevation. Keep the backup on the target volume and
+        # leave both launches to the original user, including after a UAC refusal.
+        # Pass paths as data, including quotes that PowerShell treats as delimiters.
+        values = "\0".join(
+            (str(target), str(payload), str(stage), str(backup), digest, version)
+        )
+        data = base64.b64encode(values.encode("utf-16le")).decode()
+        swap = rf"""
+$ErrorActionPreference = 'Stop'
+$values = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{data}'))
+$target, $payload, $stage, $backup, $digest, $version = $values.Split([char]0)
 """
-        else:
-            payload = extracted / "G3M.exe"
-            action = """
+        swap += r"""
+$pending = $backup + '.new'
+try {
+    [IO.File]::Copy($payload, $pending)
+    $stream = [IO.File]::OpenRead($pending)
+    try {
+        $hash = [Security.Cryptography.SHA256]::Create().ComputeHash($stream)
+        if ([BitConverter]::ToString($hash).Replace('-', '') -ne $digest) { throw 'Invalid copy' }
+    } finally {
+        $stream.Dispose()
+    }
     for ($attempt = 0; ; $attempt++) {
         try {
-            [IO.File]::Replace($payload, $target, $backup)
+            [IO.File]::Replace($pending, $target, $backup)
             break
         } catch [IO.IOException] {
-            if ($attempt -ge 40) { throw }
+            if ($attempt -ge 40 -or [IO.File]::Exists($backup)) { throw }
             Start-Sleep -Milliseconds 250
         }
     }
+    for ($i = 0; $i -lt 600; $i++) {
+        if ([IO.File]::Exists($stage + '\started')) {
+            [IO.File]::Delete($backup)
+            try {
+                $root = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6A8E9F32-1B3A-4F2F-9C0A-6E28B9B8C5D1}'
+                foreach ($suffix in '}_is1', '_is1') {
+                    $entry = Get-ItemProperty -LiteralPath ($root + $suffix) -ErrorAction SilentlyContinue
+                    if ($entry.InstallLocation -and ([IO.Path]::Combine($entry.InstallLocation, 'G3M.exe') -eq $target)) {
+                        Set-ItemProperty -LiteralPath ($root + $suffix) -Name DisplayVersion -Value $version
+                    }
+                }
+            } catch {}
+            exit 0
+        }
+        if ([IO.File]::Exists($stage + '\failed')) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    [IO.File]::Replace($backup, $target, $pending)
+} finally {
+    [IO.File]::Delete($pending)
+}
 """
-        if not payload.is_file():
-            raise AppError("errors.exe_not_found_in_archive")
-        script = (
-            """
+        encoded = base64.b64encode(swap.encode("utf-16le")).decode()
+        script = r"""
 $ErrorActionPreference = 'Stop'
 $target = $env:G3M_TARGET
-$payload = $env:G3M_PAYLOAD
-$previous = [IO.Path]::Combine($env:G3M_STAGE, 'previous')
-$backup = [IO.Path]::Combine($previous, [IO.Path]::GetFileName($target))
-[void][IO.Directory]::CreateDirectory($previous)
-$writable = [IO.Path]::GetDirectoryName($env:G3M_STAGE) -eq [IO.Path]::GetDirectoryName($target)
+$stage = $env:G3M_STAGE
+$backup = $env:G3M_BACKUP
 Wait-Process -Id $env:G3M_PID -ErrorAction SilentlyContinue
 $failure = 'replace'
 try {
-"""
-            + action
-            + """
+    $options = @{}
+    if ([IO.Path]::GetDirectoryName($stage) -ne [IO.Path]::GetDirectoryName($target)) {
+        $options.Verb = 'RunAs'
+    }
+    $swap = Start-Process -FilePath ([IO.Path]::Combine($PSHOME, 'powershell.exe')) -PassThru -WindowStyle Hidden @options -ArgumentList (
+        '-NoProfile -NonInteractive -EncodedCommand ' + $env:G3M_SWAP)
+    while (-not [IO.File]::Exists($backup) -or [IO.File]::Exists($backup + '.new')) {
+        if ($swap.WaitForExit(100)) { throw 'Replacement failed' }
+    }
     $failure = 'start'
     $child = Start-Process -FilePath $target -PassThru
     if ($child.WaitForExit(30000) -and $child.ExitCode -ne 0) { throw 'Startup failed' }
+    [IO.File]::WriteAllText($stage + '\started', '')
+    $swap.WaitForExit()
 } catch {
-    $env:G3M_UPDATE_FAILED = $failure
-    $restored = $true
-    if ([IO.File]::Exists($backup)) {
-        try {
-            [IO.File]::Copy($backup, $target, $true)
-        } catch {
-            $old = [IO.FileInfo]::new($backup)
-            $now = [IO.FileInfo]::new($target)
-            $restored = $now.Exists -and $now.Length -eq $old.Length -and $now.LastWriteTimeUtc -eq $old.LastWriteTimeUtc
-            # A protected install needs a second approval, only when the new version is in place.
-            if (-not $restored -and $failure -eq 'start') {
-                $copy = '"{0}" "{1}" "{2}" /IS /IT /R:5 /W:1' -f $previous,
-                    [IO.Path]::GetDirectoryName($target), [IO.Path]::GetFileName($target)
-                try {
-                    $robocopy = [IO.Path]::Combine([Environment]::SystemDirectory, 'robocopy.exe')
-                    $restored = (Start-Process -FilePath $robocopy -ArgumentList $copy -Wait -PassThru -Verb RunAs).ExitCode -lt 8
-                } catch {}
-            }
-        }
+    if ($swap) {
+        [IO.File]::WriteAllText($stage + '\failed', '')
+        $swap.WaitForExit()
     }
-    if (-not $restored) {
-        # The backup is the only working copy: keep it and let it say where it is.
+    $env:G3M_UPDATE_FAILED = $failure
+    if ([IO.File]::Exists($backup)) {
         $env:G3M_UPDATE_FAILED = 'restore'
         $env:G3M_UPDATE_BACKUP = $backup
         Start-Process -FilePath $backup
-        exit 1
+    } else {
+        Start-Process -FilePath $target
     }
-    Start-Process -FilePath $target
 }
-Remove-Item -LiteralPath $env:G3M_STAGE -Recurse -Force
+Remove-Item -LiteralPath $stage -Recurse -Force
 """
-        )
         return Popen(
             [
                 os.path.join(
@@ -452,8 +440,9 @@ Remove-Item -LiteralPath $env:G3M_STAGE -Recurse -Force
                 os.environ,
                 G3M_PID=str(os.getpid()),
                 G3M_TARGET=str(target),
-                G3M_PAYLOAD=str(payload),
-                G3M_STAGE=str(extracted.parent),
+                G3M_SWAP=encoded,
+                G3M_BACKUP=str(backup),
+                G3M_STAGE=str(stage),
                 PYINSTALLER_RESET_ENVIRONMENT="1",
             ),
             stdin=DEVNULL,
@@ -515,7 +504,7 @@ exec "$target$binary"
             payload = extracted / "archive_content" / "G3M"
             if not payload.is_file():
                 raise AppError("errors.executable_not_found_after_unpack")
-            payload.chmod(0o755)
+            payload.chmod(target.stat().st_mode & 0o777)
         env = build_external_process_env(system=system) or os.environ.copy()
         env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
         return Popen(
@@ -553,8 +542,7 @@ exec "$target$binary"
                 if not bundle or "AppTranslocation" in target.parts:
                     raise AppError("errors.app_path_not_found")
                 target = bundle
-            installed = system == "Windows" and self._windows_installed(target)
-            if not installed and not os.access(target.parent, os.W_OK):
+            if system != "Windows" and not os.access(target.parent, os.W_OK):
                 raise AppError(
                     "errors.update_permission_error_no_write_access",
                     path=str(target.parent),
@@ -565,7 +553,7 @@ exec "$target$binary"
                 folder.mkdir()
                 stage = folder
             except PermissionError:
-                if not installed:
+                if system != "Windows":
                     raise
                 stage = Path(tempfile.mkdtemp(prefix="g3m-update-"))
             # Marks the folder as the updater's own for the cleanup at a later start.
@@ -577,7 +565,9 @@ exec "$target$binary"
             extracted = stage / "extracted"
             self._extract_archive(system, archive, str(extracted))
             if system == "Windows":
-                process = self._launch_windows_update(target, extracted, installed)
+                process = self._launch_windows_update(
+                    target, extracted, update_info["version"]
+                )
             else:
                 process = self._launch_unix_update(target, extracted, system)
             launched = True

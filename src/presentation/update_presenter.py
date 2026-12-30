@@ -299,9 +299,7 @@ def prompt_for_update(app, update_info):
         update_info, "message_ru", "message_en", "message"
     )
     update_message += f"<b>{tr('dialogs.whats_new')}</b><br>{message_text}<br><br>"
-    update_message += tr("dialogs.want_download_install_now") + tr(
-        "dialogs.app_will_restart"
-    )
+    update_message += tr("dialogs.update_restart_prompt")
     choice = app.feedback_service.ask_update(update_message)
     if choice == "skip":
         app.app_state.local_config["skipped_update_version"] = update_info["version"]

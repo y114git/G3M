@@ -154,6 +154,7 @@ Release downloads are available for Windows, Linux, and macOS on both x86_64 and
 
 ### Interface and help
 
+- Check for G3M updates manually, skip a version, or turn off automatic checks. G3M replaces the executable or macOS app in its current folder and restarts. If the new version fails to start, G3M restores the previous copy.
 - Open built-in About and Changelog dialogs without leaving the app. The About dialog links to releases, wiki, issues, the local G3M data folder, Discord, and Telegram.
 - Switch between installed themes or import and export theme archives. Theme packages can include color settings, media assets, and custom fonts.
 - Change UI scale, border radius, theme colors, background media, and startup sound behavior from settings.

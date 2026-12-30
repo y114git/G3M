@@ -10,7 +10,7 @@
 
 ### Changed
 
-- On Windows, portable copies update in their own folder without asking for administrator rights. Setup keeps the install folder and shortcut options.
+- G3M is a single file on Windows and updates by replacing that file where it is, also on Linux and macOS. Windows asks for administrator permission only when G3M is in a protected folder. This version still comes with Setup so that older versions can update.
 - G3M now offers the stable release to users of its beta.
 - **Manual Install** shows which files still need a destination and tells you when the mod is saved.
 - Long messages stay readable and point to the log viewer, and a file that xdelta cannot open is named.
