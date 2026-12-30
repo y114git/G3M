@@ -113,7 +113,7 @@ def test_full_install_toggle_ignores_broken_unavailable_feedback(monkeypatch):
 
     game_ui.on_toggle_full_install(window, True)
 
-    assert window.app_state.is_full_install is True
+    assert window.app_state.is_full_install is False
     window._set_checkbox_checked_silently.assert_called_once_with(
         window.full_install_checkbox,
         False,

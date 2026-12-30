@@ -10,8 +10,8 @@ from typing import cast
 from unittest.mock import Mock, patch
 
 import pytest
-from PyQt6.QtCore import QObject, QPoint
-from PyQt6.QtWidgets import QCheckBox, QMenu, QToolButton
+from PyQt6.QtCore import QObject, QPoint, pyqtSignal
+from PyQt6.QtWidgets import QCheckBox, QMenu, QToolButton, QWidget
 
 from utils.file_utils import save_json
 
@@ -2881,6 +2881,50 @@ class TestGameLaunchController:
         feedback_service.update_status.assert_called_once()
         controller._external_game_timer.stop()
         qapp.processEvents()
+
+    def test_full_install_asks_before_it_reuses_a_folder_with_files(
+        self, app_state, feedback_service, qapp, tmp_path, monkeypatch
+    ):
+        import controllers.game_launch_controller as module
+
+        class AppWindow(QWidget):
+            update_status_signal = pyqtSignal(str, str)
+
+        app_state.current_task = None
+        folder = tmp_path / app_state.game_mode.display_name
+        folder.mkdir()
+        (folder / "data.win").write_bytes(b"mine")
+        monkeypatch.setattr(module.QDialog, "exec", lambda _self: module.QDialog.DialogCode.Accepted)
+        monkeypatch.setattr(module, "full_install_tooltip", lambda _app: "")
+        monkeypatch.setattr(
+            module, "get_existing_directory", lambda *_args: str(tmp_path)
+        )
+        install = Mock()
+        monkeypatch.setattr(module, "FullInstallThread", install)
+        feedback_service.ask_question = Mock(return_value=False)
+        controller = module.GameLaunchController(
+            app_state=app_state,
+            feedback_service=feedback_service,
+            mod_service=Mock(),
+            used_mods_service=Mock(),
+            settings_service=Mock(),
+            game_launcher=Mock(),
+            customization_service=Mock(),
+            app_window=AppWindow(),
+        )
+
+        controller.perform_full_install()
+
+        assert feedback_service.ask_question.call_args.kwargs["path"] == str(folder)
+        assert app_state.action_button_enabled is True
+        install.assert_not_called()
+
+        (folder / "data.win").unlink()
+        controller.perform_full_install()
+
+        feedback_service.ask_question.assert_called_once()
+        install.return_value.start.assert_called_once_with()
+        controller._external_game_timer.stop()
 
     def test_game_launch_controller_initialization(
         self, app_state, feedback_service, qapp

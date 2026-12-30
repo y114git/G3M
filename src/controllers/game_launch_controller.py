@@ -608,12 +608,21 @@ class GameLaunchController(QObject):
         target_dir = os.path.join(base_dir, folder_name)
         try:
             os.makedirs(target_dir, exist_ok=True)
-        except (OSError, PermissionError) as e:
+            used = bool(os.listdir(target_dir))
+        except OSError as e:
             self._safe_show_message(
                 "error",
                 "errors.error",
                 format_filesystem_error(e, path=target_dir),
             )
+            self.app_state.action_button_enabled = True
+            return
+        if used and not self.feedback_service.ask_question(
+            "dialogs.full_install_game",
+            "dialogs.full_install_folder_used",
+            game_name=game_name,
+            path=target_dir,
+        ):
             self.app_state.action_button_enabled = True
             return
         self.app_state.progress_bar_visible = True

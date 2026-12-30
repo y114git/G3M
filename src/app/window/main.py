@@ -19,7 +19,6 @@ from PyQt6.QtCore import (
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -34,7 +33,6 @@ from PyQt6.QtWidgets import (
 )
 
 from app.game_ui import (
-    on_toggle_full_install,
     update_games_manager_button_style,
 )
 from app.localization_utils import relocalize_ui
@@ -502,11 +500,6 @@ class AppWindow(QWidget):
             return False
 
     def init_ui(self):
-        self.full_install_checkbox = QCheckBox(tr("ui.install_game_files_first"))
-        self.full_install_checkbox.stateChanged.connect(
-            lambda state: on_toggle_full_install(self, state)
-        )
-        self.full_install_checkbox.hide()
         self.setMinimumSize(960, 600)
         self.main_layout = QVBoxLayout(self)
         self.main_layout.setContentsMargins(10, 5, 10, 5)

@@ -353,16 +353,16 @@ def show_chapter_mode_instruction(w):
 
 
 def on_toggle_full_install(w, state):
-    w.app_state.is_full_install = bool(state)
-    if hasattr(w, "game_launch"):
-        w.game_launch._full_install_checkbox_is_checked = bool(state)
-    if platform.system() == "Darwin" and w.app_state.is_full_install:
+    if state and platform.system() == "Darwin":
         _safe_show_message(
             w,
             "info", "dialogs.unavailable", tr("dialogs.macos_install_unavailable")
         )
         w._set_checkbox_checked_silently(w.full_install_checkbox, False)
         return
+    w.app_state.is_full_install = bool(state)
+    if hasattr(w, "game_launch"):
+        w.game_launch._full_install_checkbox_is_checked = bool(state)
     w.game_launch.update_button_state()
 
 
