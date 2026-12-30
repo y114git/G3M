@@ -61,6 +61,7 @@ def _use_new_mods(w, mod_ids: list[str]) -> None:
 
 def on_downloads_use_completed(w):
     """Refresh UI after Downloads system finishes a successful Use."""
+    logger.info("Refreshing the library after install")
     try:
         w.mod_service.invalidate_mods_cache()
         w.mod_service.load_local_mods()

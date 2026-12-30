@@ -37,11 +37,15 @@ def _safe_filename(name: str) -> str:
     return safe[: 80 - len(extension)] + extension if len(safe) > 80 else safe or "file"
 
 
-def _cleanup_worker(worker):
+def _cleanup_worker(worker, *, cancel=False):
     if not worker:
         return
     from ui.utils.thread_lifetime import retire_qthread
 
+    if cancel and hasattr(worker, "cancel"):
+        worker.cancel()
+        with contextlib.suppress(RuntimeError, AttributeError):
+            worker.requestInterruption()
     retire_qthread(worker)
 
 
@@ -167,18 +171,13 @@ class DownloadsManager(QObject):
             return
         worker = self._workers.pop(record_id, None)
         self._download_generations.pop(record_id, None)
-        if worker and hasattr(worker, "cancel"):
-            worker.cancel()
-            with contextlib.suppress(Exception):
-                worker.requestInterruption()
-            with contextlib.suppress(Exception):
-                worker.finished.connect(worker.deleteLater)
-        _cleanup_worker(worker)
+        _cleanup_worker(worker, cancel=True)
         self._store.delete_file_for_record(record)
         self._store.remove(record_id)
         self.record_removed.emit(record_id)
 
     def _start_download(self, record: DownloadRecord):
+        logger.info("Download started")
         generation = self._download_generations.get(record.id, 0) + 1
         self._download_generations[record.id] = generation
         record.download_status = DownloadStatus.DOWNLOADING
@@ -263,6 +262,8 @@ class DownloadsManager(QObject):
     def _on_download_progress(
         self, record_id: str, pct: int, bytes_recv: int, bytes_total: int
     ):
+        if (source := self.sender()) is not None and source is not self._workers.get(record_id):
+            return
         record = self._store.find(record_id)
         if not record:
             return
@@ -350,12 +351,22 @@ class DownloadsManager(QObject):
             record.use_status = UseStatus.PENDING_AUTO
             self._store.update(record)
             self.record_updated.emit(record)
-            QTimer.singleShot(200, lambda rid=record_id: self._start_use(rid))
+            self._queue_use(record, 200)
         else:
             record.use_status = UseStatus.READY
             self._store.update(record)
             self.record_updated.emit(record)
         self._emit_badge()
+
+    def _queue_use(self, record: DownloadRecord, delay: int) -> None:
+        generation = self._download_generations.get(record.id)
+
+        def start_if_pending():
+            if (not sip.isdeleted(self) and record.use_status == UseStatus.PENDING_AUTO
+                    and self._download_generations.get(record.id) == generation):
+                self._start_use(record.id)
+
+        QTimer.singleShot(delay, start_if_pending)
 
     def _installing_with_worker(self) -> bool:
         presenter = self._resolve_presenter_parent(self.parent())[1]
@@ -365,11 +376,12 @@ class DownloadsManager(QObject):
 
     def _start_use(self, record_id: str):
         record = self._store.find(record_id)
-        if not record or not record.file_exists or not record.file_path:
+        if not record or not record.file_exists or not record.file_path or record_id in self._workers:
             return
         if self._auto_manual_active or self._installing_with_worker():
             # Installs write into the same mods folder, so they run one at a time.
-            QTimer.singleShot(500, lambda: self._start_use(record_id))
+            record.use_status = UseStatus.PENDING_AUTO
+            self._queue_use(record, 500)
             return
         mods_dir = self._mod_target_dir(record)
         if record.target_kind == TargetKind.PLUGIN and not self._plugin_install_service:
@@ -415,16 +427,20 @@ class DownloadsManager(QObject):
         )
         worker.use_finished.connect(self._on_use_finished)
         self._workers[record.id] = worker
+        logger.info("Install started")
         worker.start()
 
     def _on_use_finished(
         self, record_id: str, success: bool, needs_manual: bool, error: str
     ):
+        if (source := self.sender()) is not None and source is not self._workers.get(record_id):
+            return
         record = self._store.find(record_id)
         if not record:
             return
         worker = self._workers.pop(record_id, None)
         _cleanup_worker(worker)
+        logger.info("Install finished (success=%s, manual=%s)", success, needs_manual)
 
         if error == USE_DECLINED:
             record.use_status = UseStatus.READY
@@ -581,13 +597,7 @@ class DownloadsManager(QObject):
         self._download_generations[record_id] = (
             self._download_generations.get(record_id, 0) + 1
         )
-        if worker and hasattr(worker, "cancel"):
-            worker.cancel()
-            with contextlib.suppress(Exception):
-                worker.requestInterruption()
-            with contextlib.suppress(Exception):
-                worker.finished.connect(worker.deleteLater)
-        _cleanup_worker(worker)
+        _cleanup_worker(worker, cancel=True)
         self._progress_emit_state.pop(record_id, None)
         record.download_status = DownloadStatus.CANCELLED
         record.use_status = UseStatus.CANCELLED
@@ -627,13 +637,7 @@ class DownloadsManager(QObject):
             return
         worker = self._workers.pop(record_id, None)
         self._download_generations.pop(record_id, None)
-        if worker and hasattr(worker, "cancel"):
-            worker.cancel()
-            with contextlib.suppress(Exception):
-                worker.requestInterruption()
-            with contextlib.suppress(Exception):
-                worker.finished.connect(worker.deleteLater)
-        _cleanup_worker(worker)
+        _cleanup_worker(worker, cancel=True)
         self._progress_emit_state.pop(record_id, None)
         self._store.delete_file_for_record(record)
         self._store.remove(record_id)

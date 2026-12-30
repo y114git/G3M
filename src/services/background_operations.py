@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from PyQt6 import sip
 from PyQt6.QtCore import QRunnable, QThread
 
 logger = logging.getLogger(__name__)
@@ -68,7 +69,11 @@ class BackgroundOperationManager:
 
     def _thread_finished(self, key: int) -> None:
         with self._lock:
-            thread = self._threads.pop(key, None)
+            # A queued finished signal can arrive after the same thread has restarted.
+            thread = self._threads.get(key)
+            if isinstance(thread, QThread) and not sip.isdeleted(thread) and thread.isRunning():
+                return
+            self._threads.pop(key, None)
             delete_requested = key in self._threads_pending_delete
             self._threads_pending_delete.discard(key)
         if thread is not None and delete_requested:

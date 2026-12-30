@@ -927,7 +927,7 @@ QPushButton#cardButtonUninstall:disabled {{
         self._apply_download_button_state(button, entry)
 
     def _start_catalog_load(self) -> None:
-        if self._catalog_worker and self._catalog_worker.isRunning():
+        if self._catalog_worker is not None:
             return
         self._catalog_worker = _CatalogWorker(self.catalog_service)
         self._catalog_worker.loaded.connect(self._on_catalog_loaded)
@@ -945,8 +945,8 @@ QPushButton#cardButtonUninstall:disabled {{
         """Clean up the catalog worker safely."""
         if self._catalog_worker is not None:
             try:
-                self._catalog_worker.loaded.disconnect()
-                self._catalog_worker.finished.disconnect()
+                self._catalog_worker.loaded.disconnect(self._on_catalog_loaded)
+                self._catalog_worker.finished.disconnect(self._clear_catalog_worker)
             except (TypeError, RuntimeError) as error:
                 logger.debug("Best-effort operation failed: %s", error, exc_info=True)
 

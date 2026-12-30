@@ -65,7 +65,7 @@ from ui.common.styling import (
     round_pixmap,
 )
 from ui.utils.image_loader import ImageLoaderRunnable, get_image_loader_pool
-from ui.utils.thread_lifetime import ManagedQThread
+from ui.utils.thread_lifetime import ManagedQThread, retire_qthread
 from ui.utils.ui_utils import UIAnimator
 from utils.date_format import format_stored_date
 from utils.mod.utils import get_mod_id
@@ -1694,7 +1694,6 @@ class ModDetailsOverlay(QWidget):
     def _stop_thread(thread) -> None:
         """Stop and clean up a QThread safely."""
         try:
-            thread.blockSignals(True)
             if thread.isRunning():
                 thread.requestInterruption()
                 thread.quit()
@@ -1702,12 +1701,7 @@ class ModDetailsOverlay(QWidget):
                     logger.debug(
                         f"{thread.__class__.__name__}: Thread did not stop within 5s; deferring cleanup"
                     )
-            if thread.isFinished():
-                thread.deleteLater()
-            else:
-                thread.finished.connect(
-                    lambda: thread.deleteLater() if thread.isFinished() else None
-                )
+            retire_qthread(thread)
         except (RuntimeError, AttributeError) as e:
             logger.debug(f"{thread.__class__.__name__}: cleanup error: {e}")
 

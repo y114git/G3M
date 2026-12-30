@@ -151,10 +151,10 @@ def open_url_native(target: str) -> bool:
     if os.name != "nt":
         return start_detached(["open" if sys.platform == "darwin" else "xdg-open", target])
     try:
-        return (
-            ctypes.windll.shell32.ShellExecuteW(None, "open", target, None, None, 1)
-            > 32
-        )
+        execute = ctypes.windll.shell32.ShellExecuteW
+        execute.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_int)
+        execute.restype = ctypes.c_ssize_t
+        return execute(None, "open", target, None, None, 1) > 32
     except Exception as error:
         logger.error("Failed to open %s: %s", target, error, exc_info=True)
         return False

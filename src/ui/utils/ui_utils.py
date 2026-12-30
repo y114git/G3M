@@ -5,6 +5,7 @@ import logging
 from collections.abc import Callable
 from typing import Any, cast
 
+from PyQt6 import sip
 from PyQt6.QtCore import (
     QAbstractAnimation,
     QEasingCurve,
@@ -207,7 +208,7 @@ class UIAnimator:
     @staticmethod
     def _get_opacity_effect(widget: QWidget) -> QGraphicsOpacityEffect:
         effect = getattr(widget, "_fade_effect", None)
-        if isinstance(effect, QGraphicsOpacityEffect):
+        if isinstance(effect, QGraphicsOpacityEffect) and not sip.isdeleted(effect):
             current_effect = (
                 widget.graphicsEffect() if hasattr(widget, "graphicsEffect") else None
             )

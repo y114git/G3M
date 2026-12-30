@@ -818,6 +818,7 @@ class GameLaunchController(QObject):
             self._collect_gamebanana_update_candidates(), self
         )
         self._mod_update_worker = worker
+        logger.info("Checking installed mods for updates")
         worker.result_ready.connect(
             lambda updates, source=worker: self._on_mod_updates_resolved(source, updates)
         )

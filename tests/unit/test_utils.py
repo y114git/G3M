@@ -50,6 +50,19 @@ class TestUiUtils:
         assert sip.isdeleted(animation)
         qtbot.wait(150)
 
+    def test_fade_replaces_an_effect_removed_by_the_widget(self, qtbot):
+        from PyQt6 import sip
+        from PyQt6.QtWidgets import QWidget
+
+        from ui.utils.ui_utils import UIAnimator
+
+        widget = QWidget()
+        qtbot.addWidget(widget)
+        old = UIAnimator.get_opacity_effect(widget)
+        widget.setGraphicsEffect(None)
+        assert sip.isdeleted(old)
+        assert UIAnimator.get_opacity_effect(widget) is widget.graphicsEffect()
+
     def test_zero_duration_fade_cleans_up(self, qtbot):
         from PyQt6 import sip
         from PyQt6.QtWidgets import QWidget

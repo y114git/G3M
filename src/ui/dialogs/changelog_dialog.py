@@ -9,7 +9,7 @@ from config.config import NETWORK_TIMEOUT_MEDIUM
 from services.localization_service import tr
 from ui.common.dialog_theme import DynamicDialog
 from ui.common.rich_html import open_links_externally
-from ui.utils.thread_lifetime import ManagedQThread
+from ui.utils.thread_lifetime import ManagedQThread, retire_qthread
 from workers.changelog_worker import FetchChangelogWorker
 
 
@@ -52,6 +52,7 @@ class ChangelogDialog(DynamicDialog):
         self._worker.finished.connect(self._on_changelog_loaded)
         self._worker.finished.connect(self._thread.quit)
         self._thread.started.connect(self._worker.run)
+        self._thread.finished.connect(self._worker.deleteLater)
         self._thread.finished.connect(self._cleanup_thread)
         self._thread.start()
 
@@ -68,12 +69,9 @@ class ChangelogDialog(DynamicDialog):
             self.text_browser.setMarkdown(tr("status.changelog_load_failed"))
 
     def _cleanup_thread(self):
-        if self._worker:
-            self._worker.deleteLater()
-            self._worker = None
-        if self._thread:
-            self._thread.deleteLater()
-            self._thread = None
+        self._worker = None
+        retire_qthread(self._thread)
+        self._thread = None
 
     def _stop_thread(self) -> bool:
         if not self._thread:

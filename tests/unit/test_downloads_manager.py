@@ -313,6 +313,49 @@ def test_installs_run_one_at_a_time(tmp_path, monkeypatch):
     assert len(retries) == 1
 
 
+def test_late_install_result_cannot_retire_a_retry(tmp_path, monkeypatch):
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+    manager.set_app_context(mods_dir=str(tmp_path))
+    record = DownloadRecord(id="mod", file_path="mod.zip", file_exists=True)
+    manager.store.add(record)
+    monkeypatch.setattr("workers.use_worker.UseWorker.start", lambda _worker: None)
+    manager._start_use(record.id)
+    worker = manager._workers[record.id]
+    manager.action_cancel_download(record.id)
+    monkeypatch.setattr("workers.download_worker.DownloadWorker.start", lambda _worker: None)
+    record.source_url = "https://example.com/mod.zip"
+    manager.action_retry(record.id)
+    retry = manager._workers[record.id]
+
+    worker.use_finished.emit(record.id, True, False, "")
+
+    assert manager._workers.get(record.id) is retry
+    assert not record.ever_installed
+
+
+def test_queued_install_does_not_run_twice(tmp_path, monkeypatch):
+    manager = DownloadsManager(str(tmp_path), lambda: {})
+    manager.set_app_context(mods_dir=str(tmp_path))
+    archive = tmp_path / "mod.zip"
+    archive.touch()
+    record = DownloadRecord(id="mod", file_path=str(archive), file_exists=True, use_status=UseStatus.READY)
+    manager.store.add(record)
+    later = []
+    monkeypatch.setattr("services.downloads.manager.QTimer.singleShot", lambda _ms, callback: later.append(callback))
+    start = Mock()
+    monkeypatch.setattr("workers.use_worker.UseWorker.start", start)
+    manager._auto_manual_active = "other"
+    manager._start_use(record.id)
+    manager._start_use(record.id)
+    manager._auto_manual_active = None
+    later.pop(0)()
+    manager._on_use_finished(record.id, True, False, "")
+    if later:
+        later.pop(0)()
+
+    start.assert_called_once()
+
+
 def _finished_mod_record(**changes):
     return DownloadRecord(id="old", display_name="Mod", canonical_key="gb_mod_1_2", download_status=DownloadStatus.DOWNLOADED,
                           use_status=UseStatus.READY, file_exists=False, **changes)

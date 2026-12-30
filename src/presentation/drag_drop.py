@@ -29,6 +29,10 @@ def left_button_is_down() -> bool:
     import ctypes
 
     user32 = ctypes.windll.user32
+    user32.GetSystemMetrics.argtypes = (ctypes.c_int,)
+    user32.GetSystemMetrics.restype = ctypes.c_int
+    user32.GetAsyncKeyState.argtypes = (ctypes.c_int,)
+    user32.GetAsyncKeyState.restype = ctypes.c_short
     swapped = bool(user32.GetSystemMetrics(23))  # SM_SWAPBUTTON
     return bool(user32.GetAsyncKeyState(0x02 if swapped else 0x01) & 0x8000)
 

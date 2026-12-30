@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from PyQt6 import sip
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QApplication, QWidget
 
@@ -42,7 +43,8 @@ class GuiThreadCall(QObject):
     _requested = pyqtSignal(object)
 
     def __init__(self, owner: QObject | None = None) -> None:
-        super().__init__(owner)
+        # The install worker owns this call. Its window can close while a request is queued.
+        super().__init__()
         self._owner = owner
         self._requested.connect(self._run)
 
@@ -68,7 +70,7 @@ class GuiThreadCall(QObject):
 
     def _run(self, request: _Request) -> None:
         try:
-            if not request.abandoned:
+            if not request.abandoned and (self._owner is None or not sip.isdeleted(self._owner)):
                 request.result = request.function()
         finally:
             request.done.set()

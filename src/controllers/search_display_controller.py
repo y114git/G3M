@@ -23,6 +23,7 @@ from services.mod.filter_service import filter_and_sort_mods
 from ui.builders.shared_filters_builder import set_themed_button_icon
 from ui.common.styling import get_theme_color
 from ui.dialogs.blocklist_dialog import BlocklistDialog
+from ui.utils.thread_lifetime import retire_qthread
 from ui.utils.ui_utils import DebounceTimer, UIAnimator, safe_stop_thread
 from ui.widgets.mod.mod_card_widget import ModCardWidget
 from ui.widgets.mod.search_mod_card_widget import SearchModCardWidget
@@ -529,26 +530,9 @@ class SearchDisplayController(QObject):
         self.app_state.gamebanana_loading = False
 
     def _cleanup_load_thread(self, thread):
-        try:
-            if thread in self._load_more_threads:
-                self._load_more_threads.remove(thread)
-            if thread.isFinished():
-                thread.deleteLater()
-            else:
-
-                def cleanup_when_really_finished():
-                    try:
-                        if thread and thread.isFinished():
-                            thread.deleteLater()
-                    except Exception as e:
-                        logger.debug(
-                            f"_cleanup_load_thread: failed to delete finished thread: {e}",
-                            exc_info=True,
-                        )
-
-                thread.finished.connect(cleanup_when_really_finished)
-        except (RuntimeError, ValueError) as error:
-            logger.debug("Best-effort operation failed: %s", error, exc_info=True)
+        if thread in self._load_more_threads:
+            self._load_more_threads.remove(thread)
+        retire_qthread(thread)
 
     def cleanup(self) -> None:
         """Stop active timers and GameBanana worker threads before shutdown."""

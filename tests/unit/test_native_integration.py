@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import types
+from unittest.mock import Mock
 
 from utils import native_integration
 
@@ -20,6 +22,20 @@ def test_open_url_native_uses_shell_execute_on_windows(monkeypatch):
         raising=False,
     )
     assert native_integration.open_url_native("https://example.com") is True
+    assert shell32.ShellExecuteW.restype is ctypes.c_ssize_t
+    assert len(shell32.ShellExecuteW.argtypes) == 6
+
+
+def test_swapped_mouse_buttons_use_the_high_bit_of_the_short_result(monkeypatch):
+    from presentation import drag_drop
+
+    user32 = types.SimpleNamespace(GetSystemMetrics=Mock(return_value=1), GetAsyncKeyState=Mock(return_value=-32768))
+    monkeypatch.setattr(drag_drop.sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "windll", types.SimpleNamespace(user32=user32), raising=False)
+
+    assert drag_drop.left_button_is_down()
+    user32.GetAsyncKeyState.assert_called_once_with(2)
+    assert user32.GetAsyncKeyState.restype is ctypes.c_short
 
 
 def test_open_path_native_uses_subprocess_on_linux(monkeypatch):

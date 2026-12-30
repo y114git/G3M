@@ -9,7 +9,7 @@ from PyQt6.QtCore import pyqtSignal
 from config.config import UI_COLORS
 from services.game_detection_service import is_game_running
 from services.localization_service import localization_service, tr
-from ui.utils.thread_lifetime import ManagedQThread
+from ui.utils.thread_lifetime import ManagedQThread, retire_qthread
 from ui.utils.ui_utils import safe_stop_thread
 from workers.fetch_mods_worker import FetchModsThread
 
@@ -85,15 +85,6 @@ class RefreshController:
                 exc_info=True,
             )
 
-    def _cleanup_thread_later(self, thread) -> None:
-        try:
-            if thread.isFinished():
-                thread.deleteLater()
-            else:
-                thread.finished.connect(lambda: thread.deleteLater())
-        except (RuntimeError, TypeError, AttributeError) as error:
-            logger.debug("Best-effort operation failed: %s", error, exc_info=True)
-
     def _stop_worker_thread(
         self,
         thread,
@@ -119,7 +110,7 @@ class RefreshController:
                     safe_stop_thread(thread, timeout=200, blocking=False)
             except (RuntimeError, AttributeError):
                 logger.debug("Failed to cancel thread")
-            self._cleanup_thread_later(thread)
+            retire_qthread(thread)
         except Exception as e:
             logger.debug(
                 f"RefreshController: Error stopping {error_label} (thread may be deleted): {e}"
@@ -228,7 +219,6 @@ class RefreshController:
                 details_thread,
                 disconnect_signals=[
                     getattr(details_thread, "mod_updated", None),
-                    getattr(details_thread, "finished", None),
                     getattr(details_thread, "progress", None),
                 ],
                 check_running=True,
@@ -318,10 +308,10 @@ class RefreshController:
                     fetch_thread if fetch_thread else self.fetch_thread
                 )
                 if fetch_thread_to_cleanup:
-                    self._cleanup_thread_later(fetch_thread_to_cleanup)
+                    retire_qthread(fetch_thread_to_cleanup)
                     if self.fetch_thread is fetch_thread_to_cleanup:
                         self.fetch_thread = None
-                self._cleanup_thread_later(self._post_fetch_worker)
+                retire_qthread(self._post_fetch_worker)
                 self._post_fetch_worker = None
 
         self._post_fetch_worker.done.connect(_on_post_fetch_done)
