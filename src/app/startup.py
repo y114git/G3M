@@ -317,12 +317,12 @@ class SingleInstanceServer(QLocalServer):
         if socket:
             # A closure over the socket is garbage to Python while Qt can still call it.
             socket.readyRead.connect(self.read_socket_data)
+            socket.disconnected.connect(socket.deleteLater)
 
     def read_socket_data(self):
         socket = cast(QLocalSocket, self.sender())
         data = socket.readAll().data()
         socket.close()
-        socket.deleteLater()
         try:
             payload = data.decode("utf-8")
         except UnicodeDecodeError as e:

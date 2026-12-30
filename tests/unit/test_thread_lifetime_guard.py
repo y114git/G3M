@@ -175,7 +175,8 @@ def test_changelog_worker_is_deleted_on_its_thread(qtbot):
     assert sip.isdeleted(worker)
 
 
-def test_one_click_link_survives_garbage_collection(qtbot, monkeypatch):
+@pytest.mark.parametrize("send_link", [True, False])
+def test_one_click_socket_survives_collection_until_disconnect(qtbot, monkeypatch, send_link):
     from PyQt6.QtNetwork import QLocalSocket
 
     from app.startup import SingleInstanceServer
@@ -191,10 +192,13 @@ def test_one_click_link_survives_garbage_collection(qtbot, monkeypatch):
         client.connectToServer(server.serverName())
         qtbot.waitUntil(lambda: bool(server.findChildren(QLocalSocket)))
         gc.collect()
-        client.write(b"g3m://https://example.com/mod.zip")
-        qtbot.waitUntil(lambda: bool(links))
+        if send_link:
+            client.write(b"g3m://https://example.com/mod.zip")
+            qtbot.waitUntil(lambda: bool(links))
+        else:
+            client.abort()
         qtbot.waitUntil(lambda: not server.findChildren(QLocalSocket))
     finally:
         client.abort()
         server.close()
-    assert links == ["g3m://https://example.com/mod.zip"]
+    assert links == (["g3m://https://example.com/mod.zip"] if send_link else [])
