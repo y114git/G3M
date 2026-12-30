@@ -175,11 +175,13 @@ def test_changelog_worker_is_deleted_on_its_thread(qtbot):
     assert sip.isdeleted(worker)
 
 
-def test_one_click_link_survives_garbage_collection(qtbot):
+def test_one_click_link_survives_garbage_collection(qtbot, monkeypatch):
     from PyQt6.QtNetwork import QLocalSocket
 
     from app.startup import SingleInstanceServer
 
+    # macOS allows 103 characters for a socket path, the test folder is longer.
+    monkeypatch.delenv("TMPDIR")
     links = []
     signals = SimpleNamespace(url_received_signal=SimpleNamespace(emit=links.append))
     server = SingleInstanceServer(signals)
