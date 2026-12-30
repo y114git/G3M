@@ -36,16 +36,8 @@ on:
         description: "Archive name for Windows x64 (e.g., G3M-Windows-x86_64-3.4.1)"
         required: false
         type: string
-      archive_name_windows_x64_setup:
-        description: "Archive name for Windows x64 Setup (e.g., G3M-Windows-x86_64-Setup-3.4.1)"
-        required: false
-        type: string
       archive_name_windows_arm64:
         description: "Archive name for Windows arm64 (e.g., G3M-Windows-arm64-3.4.1)"
-        required: false
-        type: string
-      archive_name_windows_arm64_setup:
-        description: "Archive name for Windows arm64 Setup (e.g., G3M-Windows-arm64-Setup-3.4.1)"
         required: false
         type: string
       legacy_pyqt:
@@ -284,66 +276,6 @@ jobs:
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ steps.set_names.outputs.archive_path }}
-
-      - name: Set Windows Setup archive name and architecture
-        id: setup
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          X64_NAME: ${{ inputs.archive_name_windows_x64_setup }}
-          ARM64_NAME: ${{ inputs.archive_name_windows_arm64_setup }}
-        run: |
-          if ('${{ matrix.architecture }}' -eq 'arm64') {
-            $arch = 'arm64'
-            $name = 'arm64'
-            $archive = $env:ARM64_NAME
-          } else {
-            $arch = 'x64compatible'
-            $name = 'x86_64'
-            $archive = $env:X64_NAME
-          }
-          $suffix = if ('${{ inputs.legacy_pyqt }}' -eq 'true') { '-pyqt6.7.1' } else { '' }
-          if (-not $archive) { $archive = "G3M-Windows-$name-Setup-$env:RELEASE_VERSION$suffix" }
-          "architecture=$arch" >> $env:GITHUB_OUTPUT
-          "name=$name" >> $env:GITHUB_OUTPUT
-          "archive_path=$archive.zip" >> $env:GITHUB_OUTPUT
-
-      - name: Install Inno Setup
-        if: runner.os == 'Windows'
-        run: choco install innosetup -y
-
-      - name: Inject version into G3MWindowsInstaller.iss
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ver = $env:RELEASE_VERSION.Trim()
-          $content = Get-Content -Path builds/G3MWindowsInstaller.iss -Raw
-          $newContent = $content -replace '(?m)^(#define\s+AppVersion\s+\").*?(\")(?=\r?$)', "`${1}$ver`${2}"
-          if ($newContent -notmatch ('(?m)^#define\s+AppVersion\s+"' + [regex]::Escape($ver) + '"')) { Write-Error "AppVersion in the installer script was not set to $ver"; exit 1 }
-          [System.IO.File]::WriteAllText("$pwd\builds\G3MWindowsInstaller.iss", $newContent, [Text.Encoding]::UTF8)
-
-      - name: Build installer (Inno Setup)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
-            /DAppArchitecture=${{ steps.setup.outputs.architecture }} `
-            /DAppArchitectureName=${{ steps.setup.outputs.name }} `
-            builds/G3MWindowsInstaller.iss
-
-      - name: Create archive for setup exe
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $exe = Get-ChildItem -Path Output -Filter "G3M_setup_*.exe" | Select-Object -First 1
-          if (-not $exe) { Write-Error 'Installer not found'; exit 1 }
-          Compress-Archive -Path $exe.FullName -DestinationPath "${{ steps.setup.outputs.archive_path }}" -Force
-
-      - uses: actions/upload-artifact@v7
-        if: runner.os == 'Windows'
-        with:
-          name: ${{ matrix.artifact_name }}-Setup
-          path: ${{ steps.setup.outputs.archive_path }}
 
   release:
     name: Create GitHub Release and upload assets
