@@ -16,12 +16,14 @@ import traceback
 from typing import Any, cast
 
 from PyQt6.QtCore import (
+    PYQT_VERSION_STR,
     QLibraryInfo,
     QLockFile,
     QStandardPaths,
     QtMsgType,
     QTranslator,
     qInstallMessageHandler,
+    qVersion,
 )
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QMessageBox
@@ -31,6 +33,7 @@ from bootstrap.user_data_bootstrap import resolve_user_data_root_with_migration
 from config.config import (
     APP_DISPLAY_NAME,
     APP_ORGANIZATION_NAME,
+    APP_VERSION,
     LEGACY_TEMP_DIR_GLOBS,
     LOG_ARCHIVE_DIR_NAME,
     LOG_ARCHIVE_FILE_PREFIX,
@@ -87,7 +90,9 @@ def configure_logging(app_name: str, user_data_root: str) -> str:
         for handler in root.handlers
     )
     if not has_log_file_handler:
-        file_handler = logging.FileHandler(log_path, mode="w", encoding="utf-8")
+        with open(log_path, "w", encoding="utf-8"):
+            pass
+        file_handler = logging.FileHandler(log_path, encoding="utf-8")
         file_handler.setFormatter(fmt)
         root.addHandler(file_handler)
     if not had_handlers:
@@ -149,7 +154,12 @@ def install_crash_diagnostics(app_name: str, log_path: str) -> str:
             with contextlib.suppress(Exception):
                 _fault_log_handle.close()
         _fault_log_handle = open(log_path, "a", encoding="utf-8")  # noqa: SIM115
-        _fault_log_handle.write(f"\n===== {app_name} crash diagnostics start =====\n")
+        _fault_log_handle.write(
+            f"\n===== {app_name} crash diagnostics start =====\n"
+            f"{app_name} {APP_VERSION}, {platform.system()} {platform.release()}, "
+            f"Python {platform.python_version()}, PyQt {PYQT_VERSION_STR}, Qt {qVersion()}, "
+            f"GUI thread 0x{threading.get_native_id():08x}\n"
+        )
         _fault_log_handle.flush()
         faulthandler.enable(file=_fault_log_handle, all_threads=True)
     except Exception:
@@ -346,7 +356,6 @@ def setup_app():
     app.setApplicationName(APP_DISPLAY_NAME)
     # Wayland finds the window icon through the desktop entry with this name.
     app.setDesktopFileName(URL_PROTOCOL_DESKTOP_FILENAME.removesuffix(".desktop"))
-    from config.config import APP_VERSION
     app.setApplicationVersion(APP_VERSION)
     app.setOrganizationName(APP_ORGANIZATION_NAME)
     from PyQt6.QtGui import QIcon
@@ -411,11 +420,6 @@ def run_app(argv: list[str] | None = None) -> int:
         return 1
     try:
         user_root = resolve_user_data_root_with_migration()
-        log_path = configure_logging(APP_DISPLAY_NAME, user_root)
-        install_process_exit_logging(APP_DISPLAY_NAME)
-        install_crash_diagnostics(APP_DISPLAY_NAME, log_path)
-        install_excepthook()
-        cleanup_old_temp_directories()
     except Exception as e:
         traceback.print_exc(file=sys.stderr)
         return _fail_startup(f"Failed to initialize: {e}\n\n{traceback.format_exc()}")
@@ -467,6 +471,16 @@ def run_app(argv: list[str] | None = None) -> int:
         else:
             return _fail_startup("Another G3M instance holds the startup lock.")
     cast(Any, app)._g3m_instance_lock = instance_lock
+    # A one-click install starts a second process. Only the lock owner may rotate the log.
+    try:
+        log_path = configure_logging(APP_DISPLAY_NAME, user_root)
+        install_process_exit_logging(APP_DISPLAY_NAME)
+        install_crash_diagnostics(APP_DISPLAY_NAME, log_path)
+        install_excepthook()
+        cleanup_old_temp_directories()
+    except Exception as e:
+        traceback.print_exc(file=sys.stderr)
+        return _fail_startup(f"Failed to initialize: {e}\n\n{traceback.format_exc()}")
     _remove_legacy_lock_dir(legacy_lock_dir, lock_dir)
     QLocalServer.removeServer(SINGLE_INSTANCE_KEY)
     initial_external_game_process = (

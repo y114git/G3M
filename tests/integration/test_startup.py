@@ -261,6 +261,7 @@ def test_run_app_startup_path_imports(monkeypatch):
 
 def test_install_crash_diagnostics_uses_main_log(temp_dir):
     from app import startup as startup_module
+    from config.config import APP_VERSION
 
     log_dir = os.path.join(temp_dir, "logs")
     os.makedirs(log_dir, exist_ok=True)
@@ -276,7 +277,11 @@ def test_install_crash_diagnostics_uses_main_log(temp_dir):
     assert not startup_module._fault_log_handle.closed
     assert threading.excepthook is not threading.__excepthook__
     with open(log_path, encoding="utf-8") as handle:
-        assert "G3M crash diagnostics start" in handle.read()
+        log = handle.read()
+        assert "G3M crash diagnostics start" in log
+        assert APP_VERSION in log
+        assert startup_module.platform.system() in log
+        assert f"0x{startup_module.threading.get_native_id():08x}" in log
     faulthandler.disable()
     if startup_module._fault_log_handle:
         startup_module._fault_log_handle.close()
@@ -356,7 +361,7 @@ def test_configure_logging_writes_uncaught_exceptions_when_root_handler_exists(t
         root.setLevel(original_level)
 
 
-def test_run_app_installs_process_exit_logging(monkeypatch):
+def test_run_app_installs_process_exit_logging(monkeypatch, tmp_path):
     from app import startup as startup_module
 
     registered = []
@@ -371,7 +376,7 @@ def test_run_app_installs_process_exit_logging(monkeypatch):
     monkeypatch.setattr(
         startup_module,
         "resolve_user_data_root_with_migration",
-        lambda: "C:/Users/Test/AppData/Roaming/G3M",
+        lambda: str(tmp_path),
     )
     monkeypatch.setattr(startup_module, "configure_logging", lambda *_args: "g3m.log")
     monkeypatch.setattr(startup_module, "install_crash_diagnostics", lambda *_args: "")
@@ -625,11 +630,17 @@ def test_run_app_protocol_handoff_does_not_show_duplicate_instance_error(monkeyp
     socket_factory, writes = _connected_socket_factory()
     monkeypatch.setattr(startup_module, "setup_app", lambda: Mock())
     monkeypatch.setattr(startup_module, "QLocalSocket", socket_factory)
+    configure = Mock()
+    cleanup = Mock()
+    monkeypatch.setattr(startup_module, "configure_logging", configure)
+    monkeypatch.setattr(startup_module, "cleanup_old_temp_directories", cleanup)
 
     with patch("app.startup.QMessageBox.warning") as warning:
         assert startup_module.run_app(["g3m://https://example.com/mod.zip"]) == 0
 
     assert writes == ["g3m://https://example.com/mod.zip"]
+    configure.assert_not_called()
+    cleanup.assert_not_called()
     warning.assert_not_called()
 
 
