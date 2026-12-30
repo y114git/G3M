@@ -55,11 +55,11 @@
 
 ## What Is G3M
 
-G3M *(formerly DELTAHUB)* is a desktop manager for GameMaker mods. Browse GameBanana, install and organize mods, switch profiles, create patches, and launch supported games from one app.
+G3M is a desktop manager for GameMaker mods. Browse GameBanana, install and organize mods, switch profiles, create patches, and launch supported games from one app.
 
-G3M currently supports DELTARUNE, DELTARUNE Demo, UNDERTALE, UNDERTALE Yellow, Pizza Tower, Sugary Spire, and FRICKBEARS3. You can also add custom games through the in-app Game Manager.
+G3M supports DELTARUNE, DELTARUNE Demo, UNDERTALE, UNDERTALE Yellow, Pizza Tower, Sugary Spire, and FRICKBEARS3. You can also add custom games through the Game Manager.
 
-Release downloads are available for Windows, Linux, and macOS on both x86_64 and ARM64 computers.
+Release downloads are available for Windows, Linux, and macOS on x86_64 and ARM64. Extract the ZIP for your system and open `G3M.exe`, `archive_content/G3M`, or `G3M.app`. See the [installation guide](https://g3m.gitbook.io/g3m-wiki/getting-started#install-g3m).
 
 ## Highlights
 
@@ -159,7 +159,7 @@ Release downloads are available for Windows, Linux, and macOS on both x86_64 and
 - Switch between installed themes or import and export theme archives. Theme packages can include color settings, media assets, and custom fonts.
 - Change UI scale, border radius, theme colors, background media, and startup sound behavior from settings.
 - Hide the Library tab if you want a slimmer layout for browsing and tool-focused use.
-- Use bundled language packs or add external language files. G3M currently ships with English, Russian, Spanish, Korean, Japanese, Chinese Simplified, and Chinese Traditional.
+- Use bundled language packs or add external language files. G3M ships with English, Russian, Spanish, Korean, Japanese, Simplified Chinese, and Traditional Chinese.
 
 ## Supported Games
 

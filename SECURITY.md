@@ -15,15 +15,10 @@ the latest published release.
 
 Please report security issues privately.
 
-1. Preferred channel: GitHub Security Advisories.
-2. If advisory reporting is unavailable, contact the maintainer privately
-   before publishing exploit details.
-3. Include:
-   - affected G3M version
-   - operating system and architecture
-   - reproducible steps
-   - impact assessment
-   - minimal proof of concept
+1. Use private reporting through GitHub Security Advisories if available.
+2. Otherwise, contact the maintainer privately before publishing details.
+3. Include the affected G3M version, operating system, architecture, steps to
+   reproduce the issue, and its impact. Attach a minimal example if available.
 
 ## Response Expectations
 
@@ -33,6 +28,6 @@ Please report security issues privately.
 
 ## Scope Notes
 
-- G3M includes bundled tools and local file operations.
-- Treat untrusted archives, mods, scripts, and external downloads as
-  untrusted input.
+- Reports can cover bundled tools, archive handling, downloads, and local file
+  operations.
+- Plugins and C# scripts run with the permissions of G3M or its patching tool.
