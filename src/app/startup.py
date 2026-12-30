@@ -305,25 +305,23 @@ class SingleInstanceServer(QLocalServer):
     def handle_new_connection(self):
         socket = self.nextPendingConnection()
         if socket:
-            socket.readyRead.connect(lambda: self.read_socket_data(socket))
+            # A closure over the socket is garbage to Python while Qt can still call it.
+            socket.readyRead.connect(self.read_socket_data)
 
-    def read_socket_data(self, socket):
+    def read_socket_data(self):
+        socket = cast(QLocalSocket, self.sender())
+        data = socket.readAll().data()
+        socket.close()
+        socket.deleteLater()
         try:
-            data = socket.readAll().data()
-            if data:
-                try:
-                    payload = data.decode("utf-8")
-                except UnicodeDecodeError as e:
-                    logger.warning(
-                        f"SingleInstanceServer: failed to decode incoming data: {e}"
-                    )
-                    return
-                if payload == SINGLE_INSTANCE_ACTIVATE:
-                    self.app_instance.activate_requested_signal.emit()
-                elif payload.startswith(URL_PROTOCOL_PREFIXES):
-                    self.app_instance.url_received_signal.emit(payload)
-        finally:
-            socket.close()
+            payload = data.decode("utf-8")
+        except UnicodeDecodeError as e:
+            logger.warning(f"SingleInstanceServer: failed to decode incoming data: {e}")
+            return
+        if payload == SINGLE_INSTANCE_ACTIVATE:
+            self.app_instance.activate_requested_signal.emit()
+        elif payload.startswith(URL_PROTOCOL_PREFIXES):
+            self.app_instance.url_received_signal.emit(payload)
 
 
 def setup_app():

@@ -1,4 +1,7 @@
+import gc
 import threading
+import uuid
+from types import SimpleNamespace
 
 import pytest
 from PyQt6 import sip
@@ -91,3 +94,26 @@ def test_native_running_thread_survives_parent_deletion(qtbot, retire_before_del
     if not retire_before_delete:
         retire_qthread(thread)
     qtbot.waitUntil(lambda: sip.isdeleted(thread))
+
+
+def test_one_click_link_survives_garbage_collection(qtbot):
+    from PyQt6.QtNetwork import QLocalSocket
+
+    from app.startup import SingleInstanceServer
+
+    links = []
+    signals = SimpleNamespace(url_received_signal=SimpleNamespace(emit=links.append))
+    server = SingleInstanceServer(signals)
+    assert server.listen(f"g3m-test-{uuid.uuid4().hex}")
+    client = QLocalSocket()
+    try:
+        client.connectToServer(server.serverName())
+        qtbot.waitUntil(lambda: bool(server.findChildren(QLocalSocket)))
+        gc.collect()
+        client.write(b"g3m://https://example.com/mod.zip")
+        qtbot.waitUntil(lambda: bool(links))
+        qtbot.waitUntil(lambda: not server.findChildren(QLocalSocket))
+    finally:
+        client.abort()
+        server.close()
+    assert links == ["g3m://https://example.com/mod.zip"]

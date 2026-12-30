@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- Fixed G3M closing by itself during or after a one-click install from GameBanana.
 - G3M checks the download before installing it. When the new version cannot start, the previous one is put back and started.
 - **Manual Install** no longer treats FRICKBEARS3 skin and guard data as readme files.
 - Modding tools run on the new G3MTool and G3MLib: a patch no longer carries every sprite and sound when the files next to a data file are missing, and copied scripts and objects of a mod work in the game.
