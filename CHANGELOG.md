@@ -6,7 +6,7 @@
 
 - You can skip a version, turn off automatic update checks or check for updates in **Settings**.
 - **Manual Install** picks the game from the mod's GameBanana page, and **Continue Setup** says why it cannot start and takes a mod that downloads as a single file.
-- The menu entry has an icon and a description.
+- On Linux, the menu entry has an icon and a description.
 
 ### Changed
 
@@ -1279,7 +1279,7 @@ Other changes:
 
 - Visual bugs with local translations have been fixed.
 
-## [1.5.2] - 2025-06-05
+## [1.5.2] - 2025-07-05
 
 ### Fixed
 
