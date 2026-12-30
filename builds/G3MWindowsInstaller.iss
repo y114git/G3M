@@ -1,4 +1,4 @@
-#define AppName        "G3M"
+﻿#define AppName        "G3M"
 #define AppVersion     "3.4.9"
 #define AppExeName     "G3M.exe"
 #define AppIcon        "assets\\icons\\icon.ico"
@@ -22,10 +22,9 @@ SolidCompression=yes
 SetupIconFile={#AppIcon}
 WizardStyle=modern
 DisableDirPage=no
+AppendDefaultDirName=no
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
-PrivilegesRequiredOverridesAllowed=commandline
-UsePreviousPrivileges=no
 Uninstallable=not IsFileUpdate
 WizardSmallImageFile={#AppSmallIcon}
 WizardImageFile={#AppWizardImage}
@@ -42,12 +41,17 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "spanish"; MessagesFile: "compiler:Languages\\Spanish.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\\Russian.isl"
 
+[CustomMessages]
+english.PortableUpdate=To update a portable copy, select the folder that contains G3M.exe.
+spanish.PortableUpdate=Para actualizar una copia portátil, selecciona la carpeta que contiene G3M.exe.
+russian.PortableUpdate=Чтобы обновить переносную копию, выберите папку с G3M.exe.
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
 
 [Files]
 Source: "..\\dist\\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#AppIcon}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AppIcon}"; DestDir: "{app}"; Flags: ignoreversion; Check: not IsFileUpdate
 
 [Icons]
 Name: "{autoprograms}\\{#AppName}"; Filename: "{app}\\{#AppExeName}"; IconFilename: "{app}\\icon.ico"; Check: not IsFileUpdate
@@ -57,10 +61,31 @@ Name: "{autodesktop}\\{#AppName}"; Filename: "{app}\\{#AppExeName}"; IconFilenam
 Filename: "{app}\\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent shellexec
 
 [Code]
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6A8E9F32-1B3A-4F2F-9C0A-6E28B9B8C5D1}';
+
+var
+  FileUpdate: Boolean;
+
+procedure InitializeWizard();
+begin
+  WizardForm.SelectDirLabel.Caption := CustomMessage('PortableUpdate');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  InstalledDir: String;
+begin
+  Result := '';
+  if not RegQueryStringValue(HKLM64, UninstallKey + '}_is1', 'InstallLocation', InstalledDir) then
+    RegQueryStringValue(HKLM64, UninstallKey + '_is1', 'InstallLocation', InstalledDir);
+  FileUpdate := FileExists(ExpandConstant('{app}\{#AppExeName}')) and
+    (CompareText(AddBackslash(InstalledDir), AddBackslash(ExpandConstant('{app}'))) <> 0);
+end;
+
 function IsFileUpdate(): Boolean;
 begin
-  { A writable installation already has its machine-wide shortcuts and uninstaller. }
-  Result := (not IsAdminInstallMode) and (ExpandConstant('{param:G3MUPDATE|0}') = '1');
+  Result := FileUpdate;
 end;
 
 function InitializeSetup(): Boolean;

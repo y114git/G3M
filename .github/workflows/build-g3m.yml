@@ -33,7 +33,7 @@ on:
         required: false
         type: string
       archive_name_windows_x64:
-        description: "Archive name for Windows x64 Portable (e.g., G3M-Windows-x86_64-3.4.1)"
+        description: "Archive name for Windows x64 (e.g., G3M-Windows-x86_64-3.4.1)"
         required: false
         type: string
       archive_name_windows_x64_setup:
@@ -41,7 +41,7 @@ on:
         required: false
         type: string
       archive_name_windows_arm64:
-        description: "Archive name for Windows arm64 Portable (e.g., G3M-Windows-arm64-3.4.1)"
+        description: "Archive name for Windows arm64 (e.g., G3M-Windows-arm64-3.4.1)"
         required: false
         type: string
       archive_name_windows_arm64_setup:
@@ -81,10 +81,10 @@ jobs:
             @{ label = 'Linux arm64'; runs_on = 'ubuntu-24.04-arm'; architecture = 'arm64'; artifact_name = 'G3M-Linux-arm64'; g3mtool_runtime = 'linux-arm64'; g3mtool_dir = 'src/assets/bin/g3mtool_linux'; startup_target = 'archive_content/G3M' },
             @{ label = 'macOS x64'; runs_on = 'macos-15-intel'; architecture = 'x64'; artifact_name = 'G3M-macOS-x86_64'; g3mtool_runtime = 'osx-x64'; g3mtool_dir = 'src/assets/bin/g3mtool_macos'; startup_target = 'G3M.app/Contents/MacOS/G3M' },
             @{ label = 'macOS arm64'; runs_on = 'macos-15'; architecture = 'arm64'; artifact_name = 'G3M-macOS-arm64'; g3mtool_runtime = 'osx-arm64'; g3mtool_dir = 'src/assets/bin/g3mtool_macos'; startup_target = 'G3M.app/Contents/MacOS/G3M' },
-            @{ label = 'Windows x64'; runs_on = 'windows-latest'; architecture = 'x64'; artifact_name = 'G3M-Windows-x86_64'; g3mtool_runtime = 'win-x64'; g3mtool_dir = 'src/assets/bin/g3mtool_windows'; startup_target = 'G3M.exe'; installer_architecture = 'x64compatible'; installer_architecture_name = 'x86_64' }
+            @{ label = 'Windows x64'; runs_on = 'windows-latest'; architecture = 'x64'; artifact_name = 'G3M-Windows-x86_64'; g3mtool_runtime = 'win-x64'; g3mtool_dir = 'src/assets/bin/g3mtool_windows'; startup_target = 'G3M.exe' }
           )
           if ('${{ inputs.legacy_pyqt }}' -ne 'true') {
-            $include += @{ label = 'Windows arm64'; runs_on = 'windows-11-arm'; architecture = 'arm64'; artifact_name = 'G3M-Windows-arm64'; g3mtool_runtime = 'win-arm64'; g3mtool_dir = 'src/assets/bin/g3mtool_windows'; startup_target = 'G3M.exe'; installer_architecture = 'arm64'; installer_architecture_name = 'arm64' }
+            $include += @{ label = 'Windows arm64'; runs_on = 'windows-11-arm'; architecture = 'arm64'; artifact_name = 'G3M-Windows-arm64'; g3mtool_runtime = 'win-arm64'; g3mtool_dir = 'src/assets/bin/g3mtool_windows'; startup_target = 'G3M.exe' }
           }
           $json = @{ include = $include } | ConvertTo-Json -Compress -Depth 4
           "value=$json" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
@@ -124,16 +124,10 @@ jobs:
             'Windows x64' {
               $archiveName = "${{ github.event.inputs.archive_name_windows_x64 }}"
               if (-not $archiveName) { $archiveName = "G3M-Windows-x86_64-${{ env.RELEASE_VERSION }}$suffix" }
-              $setupName = "${{ github.event.inputs.archive_name_windows_x64_setup }}"
-              if (-not $setupName) { $setupName = "G3M-Windows-x86_64-Setup-${{ env.RELEASE_VERSION }}$suffix" }
-              "setup_archive_path=$($setupName).zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
             }
             'Windows arm64' {
               $archiveName = "${{ github.event.inputs.archive_name_windows_arm64 }}"
               if (-not $archiveName) { $archiveName = "G3M-Windows-arm64-${{ env.RELEASE_VERSION }}$suffix" }
-              $setupName = "${{ github.event.inputs.archive_name_windows_arm64_setup }}"
-              if (-not $setupName) { $setupName = "G3M-Windows-arm64-Setup-${{ env.RELEASE_VERSION }}$suffix" }
-              "setup_archive_path=$($setupName).zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
             }
           }
           "archive_path=$($archiveName).zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
@@ -291,6 +285,29 @@ jobs:
           name: ${{ matrix.artifact_name }}
           path: ${{ steps.set_names.outputs.archive_path }}
 
+      - name: Set Windows Setup archive name and architecture
+        id: setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          X64_NAME: ${{ inputs.archive_name_windows_x64_setup }}
+          ARM64_NAME: ${{ inputs.archive_name_windows_arm64_setup }}
+        run: |
+          if ('${{ matrix.architecture }}' -eq 'arm64') {
+            $arch = 'arm64'
+            $name = 'arm64'
+            $archive = $env:ARM64_NAME
+          } else {
+            $arch = 'x64compatible'
+            $name = 'x86_64'
+            $archive = $env:X64_NAME
+          }
+          $suffix = if ('${{ inputs.legacy_pyqt }}' -eq 'true') { '-pyqt6.7.1' } else { '' }
+          if (-not $archive) { $archive = "G3M-Windows-$name-Setup-$env:RELEASE_VERSION$suffix" }
+          "architecture=$arch" >> $env:GITHUB_OUTPUT
+          "name=$name" >> $env:GITHUB_OUTPUT
+          "archive_path=$archive.zip" >> $env:GITHUB_OUTPUT
+
       - name: Install Inno Setup
         if: runner.os == 'Windows'
         run: choco install innosetup -y
@@ -303,16 +320,15 @@ jobs:
           $content = Get-Content -Path builds/G3MWindowsInstaller.iss -Raw
           $newContent = $content -replace '(?m)^(#define\s+AppVersion\s+\").*?(\")(?=\r?$)', "`${1}$ver`${2}"
           if ($newContent -notmatch ('(?m)^#define\s+AppVersion\s+"' + [regex]::Escape($ver) + '"')) { Write-Error "AppVersion in the installer script was not set to $ver"; exit 1 }
-          $utf8NoBomEncoding = New-Object System.Text.UTF8Encoding($false)
-          [System.IO.File]::WriteAllText("$pwd\builds\G3MWindowsInstaller.iss", $newContent, $utf8NoBomEncoding)
+          [System.IO.File]::WriteAllText("$pwd\builds\G3MWindowsInstaller.iss", $newContent, [Text.Encoding]::UTF8)
 
       - name: Build installer (Inno Setup)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
-            /DAppArchitecture=${{ matrix.installer_architecture }} `
-            /DAppArchitectureName=${{ matrix.installer_architecture_name }} `
+            /DAppArchitecture=${{ steps.setup.outputs.architecture }} `
+            /DAppArchitectureName=${{ steps.setup.outputs.name }} `
             builds/G3MWindowsInstaller.iss
 
       - name: Create archive for setup exe
@@ -321,13 +337,13 @@ jobs:
         run: |
           $exe = Get-ChildItem -Path Output -Filter "G3M_setup_*.exe" | Select-Object -First 1
           if (-not $exe) { Write-Error 'Installer not found'; exit 1 }
-          Compress-Archive -Path $exe.FullName -DestinationPath "${{ steps.set_names.outputs.setup_archive_path }}" -Force
+          Compress-Archive -Path $exe.FullName -DestinationPath "${{ steps.setup.outputs.archive_path }}" -Force
 
       - uses: actions/upload-artifact@v7
         if: runner.os == 'Windows'
         with:
           name: ${{ matrix.artifact_name }}-Setup
-          path: ${{ steps.set_names.outputs.setup_archive_path }}
+          path: ${{ steps.setup.outputs.archive_path }}
 
   release:
     name: Create GitHub Release and upload assets
