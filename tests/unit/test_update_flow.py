@@ -328,6 +328,22 @@ def test_windows_feed_uses_matching_metadata(checker, monkeypatch, arch):
     assert info["sha256"] == "a" * 64
 
 
+@pytest.mark.parametrize("arch", ["x86_64", "arm64"])
+def test_portable_link_comes_before_the_setup_kept_for_old_versions(checker, monkeypatch, arch):
+    monkeypatch.setattr(updates, "ARCH", arch)
+    url = RELEASE.replace("Linux-x86_64", f"Windows-{arch}")
+    setup = url.replace("-9.9.9.zip", "-Setup-3.4.9.zip").replace("/9.9.9/", "/3.4.9/")
+    checker.app_state.global_settings = {
+        "launcher_files": {
+            "version": "9.9.9",
+            "urls": {f"windows-{arch}": setup, f"windows-{arch}-portable": url},
+        }
+    }
+    assert checker.get_update_info(system="Windows")["url"] == url
+    del checker.app_state.global_settings["launcher_files"]["urls"][f"windows-{arch}-portable"]
+    assert checker.get_update_info(system="Windows") is None
+
+
 def test_skip_and_disable_do_not_block_manual_checks(checker, monkeypatch):
     from presentation import update_presenter
 
@@ -583,7 +599,8 @@ def test_only_the_temp_folder_loses_an_unmarked_stage_of_3_4_8(tmp_path, monkeyp
     assert stage.exists() == (where == "program")
 
 
-def test_windows_protected_folder_uses_temp_stage(checker, tmp_path, monkeypatch):
+@pytest.mark.parametrize("protected_part", ["folder", "program"])
+def test_windows_protected_folder_uses_temp_stage(checker, tmp_path, monkeypatch, protected_part):
     target = tmp_path / "protected" / "G3M.exe"
     target.parent.mkdir()
     target.write_bytes(b"original")
@@ -597,7 +614,15 @@ def test_windows_protected_folder_uses_temp_stage(checker, tmp_path, monkeypatch
             raise PermissionError
         mkdir(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "mkdir", protected)
+    def locked(path, _new):
+        error = PermissionError()
+        error.winerror = 5
+        raise error
+
+    if protected_part == "folder":
+        monkeypatch.setattr(Path, "mkdir", protected)
+    else:
+        monkeypatch.setattr(Path, "rename", locked)
     monkeypatch.setattr(updates.tempfile, "tempdir", str(tmp_path))
     checker._download_archive = Mock(side_effect=AppError("errors.damaged_update"))
     checker._update_worker({"version": "9.9.9"})

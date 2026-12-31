@@ -163,12 +163,12 @@ class UpdateChecker(QObject):
     def _platform_offer(
         self, launcher_files: dict, remote_version: str, system: str
     ) -> dict | None:
-        platform_key = self._get_platform_key(system)
+        platform_key = self._get_platform_key(system) or ""
         urls = launcher_files.get("urls") or {}
-        key = platform_key or ""
-        if not urls.get(key) and key.endswith("-x86_64"):
-            # Keep updates working with settings created before architecture-specific URLs.
-            key = key.removesuffix("-x86_64")
+        # 3.4.8 and older can only run a Setup from the plain Windows links, so a feed
+        # can keep one there and give the single file under its own key.
+        keys = (f"{platform_key}-portable", platform_key, platform_key.removesuffix("-x86_64"))
+        key = next((key for key in keys if urls.get(key)), "")
         download_url = urls.get(key)
         if not download_url or not self._matches_version(download_url, remote_version):
             return None
@@ -548,6 +548,8 @@ exec "$target$binary"
                     path=str(target.parent),
                 )
             try:
+                if system == "Windows":
+                    self._require_replaceable(target)
                 # Not mkdtemp: on Windows its private permissions would stay on the new G3M.exe.
                 folder = target.parent / f"g3m-update-{uuid.uuid4().hex[:8]}"
                 folder.mkdir()
@@ -603,6 +605,16 @@ exec "$target$binary"
                 if stage is not None:
                     shutil.rmtree(stage, ignore_errors=True)
                 self.update_finished.emit()
+
+    @staticmethod
+    def _require_replaceable(target: Path) -> None:
+        """Raise PermissionError when this user may add files beside the program but not replace it."""
+        try:
+            target.rename(target)
+        except OSError as error:
+            # Missing rights are reported before a sharing violation of the running program.
+            if getattr(error, "winerror", None) == 5:
+                raise
 
     @staticmethod
     def _format_update_worker_error(error: Exception) -> str:
