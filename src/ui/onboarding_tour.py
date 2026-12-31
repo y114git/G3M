@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QTabBar,
     QVBoxLayout,
     QWidget,
 )
@@ -49,9 +50,9 @@ _STEPS = (
     _TourStep("library_settings", "settings_tabs", "settings", 4),
     _TourStep("plugins", "settings_tabs", "settings", 5),
     _TourStep("browser", "modgame_combo", "browser"),
-    _TourStep("browser_filters", "mods_browser_tab", "browser"),
+    _TourStep("browser_filters", "search_button", "browser"),
     _TourStep("downloads", "downloads_button", "browser"),
-    _TourStep("library", "library_tab", "library"),
+    _TourStep("library", "main_tabs", "library"),
     _TourStep("add_mod", "add_mod_button", "library"),
     _TourStep("profiles", "profile_combo", "library"),
     _TourStep("game_versions", "library_game_versions_button", "library"),
@@ -62,7 +63,7 @@ _STEPS = (
     _TourStep("modding_tools", "library_modding_tools_button", "library"),
     _TourStep("shortcut", "shortcut_button", "main"),
     _TourStep("community", "community_button", "main"),
-    _TourStep("game_extras", "main_tab_widget", "main"),
+    _TourStep("game_extras", "main_tabs", "main"),
     _TourStep("launch", "action_button", "main"),
     _TourStep("finish"),
 )
@@ -99,7 +100,7 @@ class OnboardingTour(QWidget):
     def _build_card(self) -> None:
         self.card = QFrame(self)
         self.card.setObjectName("onboardingCoachCard")
-        layout = QVBoxLayout(self.card)
+        self.card_layout = layout = QVBoxLayout(self.card)
         layout.setContentsMargins(18, 16, 18, 14)
         layout.setSpacing(10)
 
@@ -119,7 +120,15 @@ class OnboardingTour(QWidget):
         self.body.setWordWrap(True)
         self.body.setTextFormat(Qt.TextFormat.RichText)
         self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(self.body)
+        self.text_area = QScrollArea(self.card)
+        self.text_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.text_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.text_area.setWidgetResizable(True)
+        self.text_area.setWidget(self.body)
+        if viewport := self.text_area.viewport():
+            viewport.setAutoFillBackground(False)
+        self.body.setAutoFillBackground(False)
+        layout.addWidget(self.text_area)
 
         buttons = QHBoxLayout()
         self.skip_button = QPushButton(self.card)
@@ -165,11 +174,11 @@ class OnboardingTour(QWidget):
                 self.host.settings_tab_widget.setCurrentIndex(step.settings_tab)
 
     def _find_target(self, name: str) -> QWidget | None:
-        target = (
-            self.host.settings_tab_widget.tabBar()
-            if name == "settings_tabs"
-            else getattr(self.host, name, None)
-        )
+        if name == "settings_tabs":
+            return self.host.settings_tab_widget.tabBar()
+        if name == "main_tabs":
+            return self.host.main_tab_widget.tabBar()
+        target = getattr(self.host, name, None)
         if not isinstance(target, QWidget) or sip.isdeleted(target):
             return None
         parent = target.parentWidget()
@@ -189,6 +198,8 @@ class OnboardingTour(QWidget):
         )
         self.title.setText(tr(f"onboarding.tour.steps.{step.key}.title"))
         self.body.setText(tr(f"onboarding.tour.steps.{step.key}.body"))
+        if scroll := self.text_area.verticalScrollBar():
+            scroll.setValue(0)
         self.skip_button.setText(tr("onboarding.skip_button"))
         self.back_button.setText(tr("onboarding.back_button"))
         self.next_button.setText(
@@ -211,25 +222,48 @@ class OnboardingTour(QWidget):
         if target is None:
             self._target_rect = QRect()
         else:
-            origin = self.mapFromGlobal(target.mapToGlobal(target.rect().topLeft()))
-            self._target_rect = QRect(origin, target.size()).adjusted(-7, -7, 7, 7)
+            rect = target.rect()
+            if isinstance(target, QTabBar) and step.key != "game_extras":
+                rect = target.tabRect(target.currentIndex()).intersected(rect)
+            origin = self.mapFromGlobal(target.mapToGlobal(rect.topLeft()))
+            self._target_rect = QRect(origin, rect.size()).adjusted(-7, -7, 7, 7)
 
-        card_width = min(460, max(320, self.width() - 40))
-        self.card.setFixedWidth(card_width)
-        self.body.setMaximumWidth(card_width - 36)
-        self.card.adjustSize()
-        margin = 18
-        if self._target_rect.isEmpty():
-            x = (self.width() - self.card.width()) // 2
-            y = (self.height() - self.card.height()) // 2
-        else:
-            below = self._target_rect.bottom() + margin
-            above = self._target_rect.top() - self.card.height() - margin
-            y = below if below + self.card.height() <= self.height() - margin else above
-            if y < margin:
-                y = max(margin, (self.height() - self.card.height()) // 2)
-            x = self._target_rect.center().x() - self.card.width() // 2
-            x = max(margin, min(x, self.width() - self.card.width() - margin))
+        margin = 12
+        bounds = self.rect().adjusted(margin, margin, -margin, -margin)
+        area = bounds
+        if not self._target_rect.isEmpty():
+            spot = self._target_rect.adjusted(-margin, -margin, margin, margin)
+            below = bounds.adjusted(0, spot.bottom() + 1 - bounds.top(), 0, 0)
+            above = bounds.adjusted(0, 0, 0, spot.top() - 1 - bounds.bottom())
+            area = max((below, above), key=QRect.height)
+            if area.height() < 360:
+                left = bounds.adjusted(0, 0, spot.left() - 1 - bounds.right(), 0)
+                right = bounds.adjusted(spot.right() + 1 - bounds.left(), 0, 0, 0)
+                side = max((left, right), key=QRect.width)
+                if side.width() >= 460:
+                    area = side
+        width = min(
+            area.width(), max(460, self.body.fontMetrics().averageCharWidth() * 54)
+        )
+        self.card.setFixedWidth(width)
+        self.text_area.setFixedHeight(0)
+        chrome = self.card_layout.totalHeightForWidth(width)
+        text_height = self.body.heightForWidth(width - 40)
+        self.text_area.setFixedHeight(min(text_height, max(0, area.height() - chrome)))
+        self.card.setFixedHeight(chrome + self.text_area.height())
+        center = (
+            self._target_rect.center()
+            if not self._target_rect.isEmpty()
+            else bounds.center()
+        )
+        x = max(area.left(), min(center.x() - width // 2, area.right() + 1 - width))
+        y = max(
+            area.top(),
+            min(
+                center.y() - self.card.height() // 2,
+                area.bottom() + 1 - self.card.height(),
+            ),
+        )
         self.card.move(x, y)
         self.card.raise_()
         self.update()
@@ -301,7 +335,7 @@ class OnboardingTour(QWidget):
         event = cast(QEvent, a1)
         if watched is self.host and event.type() == QEvent.Type.Resize:
             self.setGeometry(self.host.rect())
-            self._reposition()
+            QTimer.singleShot(0, self._reposition)
         return False
 
     def keyPressEvent(self, a0) -> None:

@@ -6,6 +6,7 @@ from contextlib import ExitStack
 from typing import cast
 from unittest.mock import Mock, patch
 
+import pytest
 from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, Qt
 from PyQt6.QtGui import QHoverEvent
 from PyQt6.QtTest import QTest
@@ -100,7 +101,50 @@ def _window_test_patches(temp_dir):
 class TestAppWindow:
     """Tests for main window."""
 
-    def test_live_customization_updates_unregistered_open_dialog(self, qapp, temp_dir, tmp_path, caplog):
+    @pytest.mark.parametrize(
+        "language", ["en", "es", "ja", "ko", "ru", "zh_cn", "zh_tw"]
+    )
+    def test_tour_highlights_real_controls(self, qapp, temp_dir, language):
+        from app.window import AppWindow
+        from services.localization_service import localization_service
+        from ui.onboarding_tour import _STEPS, OnboardingTour
+
+        with ExitStack() as stack:
+            for context in _window_test_patches(temp_dir)[-1]:
+                stack.enter_context(context)
+            window = AppWindow()
+            original_language = localization_service.get_current_language()
+            window.app_state.local_config["onboarding_completed"] = True
+            window.app_state.local_config["ui_scale"] = 1.5
+            window.settings_service.on_language_changed(language)
+            window.theme.apply_theme(force=True)
+            window.resize(1280, 720)
+            window.show()
+            _drain_events(qapp)
+            tour = OnboardingTour(window)
+            try:
+                for index, step in enumerate(_STEPS):
+                    tour._show_step(index)
+                    _drain_events(qapp, 2, 1)
+                    card = tour.card.geometry()
+                    assert tour.rect().contains(card), step.key
+                    assert tour.card.rect().contains(tour.next_button.geometry()), (
+                        step.key
+                    )
+                    assert (
+                        tour.text_area.height() >= tour.body.fontMetrics().height()
+                    ), step.key
+                    if step.target:
+                        assert tour.rect().intersects(tour._target_rect), step.key
+                        assert not card.intersects(tour._target_rect), step.key
+            finally:
+                tour._complete(False)
+                window.settings_service.on_language_changed(original_language)
+                _close_app_window(qapp, window)
+
+    def test_live_customization_updates_unregistered_open_dialog(
+        self, qapp, temp_dir, tmp_path, caplog
+    ):
         from app.window import AppWindow
         from services.localization_service import localization_service
         from ui.dialogs.manual_install.dialog import ManualModInstallDialog
