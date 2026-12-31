@@ -222,7 +222,8 @@ class OnboardingTour(QWidget):
             for name in ("chapter_mode_checkbox", "full_install_checkbox"):
                 if option := self._find_target(name):
                     options |= QRect(
-                        option.mapTo(self, option.rect().topLeft()), option.size()
+                        self.mapFromGlobal(option.mapToGlobal(option.rect().topLeft())),
+                        option.size(),
                     )
             if not options.isEmpty():
                 return options
@@ -232,7 +233,7 @@ class OnboardingTour(QWidget):
         rect = target.rect()
         if isinstance(target, QTabBar):
             rect = target.tabRect(target.currentIndex()).intersected(rect)
-        return QRect(target.mapTo(self, rect.topLeft()), rect.size())
+        return QRect(self.mapFromGlobal(target.mapToGlobal(rect.topLeft())), rect.size())
 
     def _card_areas(self, bounds: QRect, gap: int) -> list[QRect]:
         if self._target_rect.isEmpty():

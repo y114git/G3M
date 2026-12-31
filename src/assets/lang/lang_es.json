@@ -20,7 +20,7 @@
         "welcome": {"title": "Demos un vistazo rápido", "body": "G3M abrirá cada sección y señalará lo que conviene conocer. Durante la guía no descargará, cambiará ni iniciará nada. Usa las teclas de flecha izquierda y derecha, Enter o los botones."},
         "settings": {"title": "Ajustes", "body": "Aquí eliges la carpeta del juego y cambias el aspecto y comportamiento de G3M. Deja el cursor sobre una opción para ver una explicación corta."},
         "app_settings": {"title": "Aplicación", "body": "Elige idioma, tamaño de interfaz, pantalla completa y actualizaciones beta. En Avanzado puedes mover la carpeta de datos de G3M, aunque normalmente no hace falta."},
-        "appearance": {"title": "Apariencia", "body": "Usa un tema o cambia colores, fuente, fondo, música y sonido de inicio. También puedes desactivar animaciones, fondos multimedia y la presencia de Discord."},
+        "appearance": {"title": "Apariencia", "body": "Elige tema, colores, fuente, fondo, música y sonido de inicio. Puedes desactivar animaciones, fondos multimedia y presencia en Discord."},
         "game_setup": {"title": "Configura el juego", "body": "Elige el juego y su carpeta de instalación. Usa el gestor de juegos para añadir otro juego. Aquí puedes configurar Steam, Wine o PortProton."},
         "browser_settings": {"title": "Ajustes del Navegador", "body": "Elige si quieres instalar las descargas automáticamente y activar los mods recién instalados. También puedes ocultar la pestaña del navegador."},
         "library_settings": {"title": "Ajustes de la Biblioteca", "body": "Oculta la biblioteca o sus filtros, elige qué versiones importar o exportar y configura las actualizaciones automáticas de mods."},
@@ -40,7 +40,7 @@
         "shortcut": {"title": "Guarda una configuración", "body": "Guarda el juego, el perfil y los mods elegidos en un acceso directo para volver a jugar con la misma configuración. Conserva G3M y los mods instalados."},
         "community": {"title": "Descubre contenido nuevo", "body": "Community muestra publicaciones Nuevas y Destacadas de GameBanana para un juego o todos los configurados."},
         "game_extras": {"title": "Opciones del juego", "body": "Las opciones dependen del juego. <b>Modo Capítulo</b> separa los mods por capítulo. <b>Instalación completa</b> descarga una copia limpia de un juego compatible en una carpeta nueva."},
-        "launch": {"title": "Iniciar", "body": "Para jugar, elige <b>Iniciar</b>. Al salir, deja G3M abierto hasta que restaure los archivos. La flecha permite conservar los cambios o aplicar los mods sin abrir el juego."},
+        "launch": {"title": "Iniciar", "body": "Pulsa la flecha para elegir un modo. G3M recuerda tu elección.<br><b>Iniciar</b> restaura los archivos al salir del juego. Deja G3M abierto hasta que termine.<br>Para conservar los cambios, elige entre iniciar el juego o solo aplicar los mods."},
         "finish": {"title": "Eso es todo", "body": "Empieza con un mod. Elige la carpeta del juego, instala el mod, pulsa <b>Usar</b> en la biblioteca e inicia el juego.<br><br>Puedes repetir la guía desde Ayuda."}
       }
     }

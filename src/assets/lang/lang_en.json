@@ -40,7 +40,7 @@
         "shortcut": {"title": "Shortcut", "body": "Save your game, profile and mod selection as a shortcut. Run it to start the same setup again. Keep G3M and the mods installed."},
         "community": {"title": "Community", "body": "Browse new or featured GameBanana posts without leaving G3M. You can look at one game or combine the feeds from every game you've set up."},
         "game_extras": {"title": "Game options", "body": "Available options depend on the game. <b>Chapter Mode</b> gives each chapter its own mod list. <b>Full Install</b> downloads a fresh copy of a supported game into a new folder."},
-        "launch": {"title": "Launch", "body": "Use <b>Launch</b> for normal play. Keep G3M open until it restores the files after you quit. The arrow also offers modes that keep changes or patch without starting the game."},
+        "launch": {"title": "Launch", "body": "Click the arrow to choose a mode. G3M remembers your choice.<br><b>Launch</b> restores files after you quit. Keep G3M open until it finishes.<br>To keep changes, choose whether to start the game or just apply mods."},
         "finish": {"title": "That's the full tour", "body": "Start with one mod. Set the game folder, install the mod, select <b>Use</b> in the Library and launch the game.<br><br>You can repeat this tour from Help."}
       }
     }
