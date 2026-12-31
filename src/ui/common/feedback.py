@@ -375,7 +375,7 @@ class FeedbackManager(QObject):
             definition = get_warning_definition(message.warning_id)
             warning_id = definition.warning_id
             context = message.context
-            title = self._tr(definition.title_key, **context)
+            title = self._tr("dialogs.error" if message.fatal else definition.title_key, **context)
             body = self._tr(definition.body_key, **context)
             message_text = message.fallback_message or body
             details = message.details or details
@@ -453,7 +453,7 @@ class FeedbackManager(QObject):
         message_view.setPlainText(message_text)
         if warning_event is not None:
             definition = get_warning_definition(warning_event.warning_id)
-            dialog.set_localized_title(definition.title_key, **warning_event.context)
+            dialog.set_localized_title("dialogs.error" if warning_event.fatal else definition.title_key, **warning_event.context)
             if not warning_event.fallback_message:
                 dialog.localize(
                     lambda text: message_view.setPlainText(self._warning_text(text, warning_event.details)),
@@ -477,13 +477,15 @@ class FeedbackManager(QObject):
             report_btn.clicked.connect(lambda: (result.update(action="report"), dialog.accept()))
             buttons.addWidget(report_btn)
 
-        continue_btn = dialog.localize_text(QPushButton(dialog), "dialogs.patching_warning.continue_button")
-        cancel_btn = dialog.localize_text(QPushButton(dialog), "dialogs.patching_warning.cancel_button")
-        continue_btn.clicked.connect(
-            lambda: (result.update(action="continue"), dialog.accept())
+        fatal = warning_event is not None and warning_event.fatal
+        if not fatal:
+            continue_btn = dialog.localize_text(QPushButton(dialog), "dialogs.patching_warning.continue_button")
+            continue_btn.clicked.connect(lambda: (result.update(action="continue"), dialog.accept()))
+            buttons.addWidget(continue_btn)
+        cancel_btn = dialog.localize_text(
+            QPushButton(dialog), "common.close" if fatal else "dialogs.patching_warning.cancel_button"
         )
         cancel_btn.clicked.connect(lambda: (result.update(action="cancel"), dialog.reject()))
-        buttons.addWidget(continue_btn)
         buttons.addWidget(cancel_btn)
         root.addLayout(buttons)
         cancel_btn.setDefault(True)

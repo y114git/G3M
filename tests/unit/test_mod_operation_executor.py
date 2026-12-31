@@ -770,6 +770,55 @@ def test_executor_names_the_mod_whose_patch_does_not_fit_and_restores(tmp_path):
     assert target.read_text(encoding="utf-8") == "original"
 
 
+@pytest.mark.parametrize("skip", [True, False])
+def test_launch_patch_mismatch_can_skip_without_replacing_target(tmp_path, qtbot, skip):
+    from unittest.mock import Mock
+
+    from services.launch_service import GameLauncher
+    from workers.mod.operation_worker import ModOperationThread
+
+    mod, game, _ = _plan(tmp_path, [])
+    (mod / "change.xdelta").write_bytes(b"patch")
+    (mod / "new").write_bytes(b"new")
+    for name in ("before", "target", "after"):
+        (game / name).write_bytes(b"original")
+    plan = build_mod_operation_plan(
+        _config([
+            {"source": "${mod_path}/new", "target": "${game_path}/before", "type": "overwrite"},
+            {"source": "${mod_path}/change.xdelta", "target": "${game_path}/target", "type": "patch"},
+            {"source": "${mod_path}/new", "target": "${game_path}/after", "type": "overwrite"},
+        ]),
+        ModPathContext.create(mod_path=mod, game_path=game, game_data_path=None, user_path=tmp_path),
+    )
+    launcher = GameLauncher(Mock(local_config={}), Mock(), Mock())
+    launcher._continue_after_patching = Mock()
+    launcher.cancel_pending_launch = Mock()
+    thread = ModOperationThread(launcher.app_state, plan, tmp_path / "journal", launcher)
+    launcher._patching_thread = thread
+
+    def broken_patch(_target, _source, output):
+        output.write_bytes(b"incomplete")
+        raise ModOperationExecutionError("xdelta3: target window checksum mismatch")
+
+    thread._patcher = broken_patch
+    launcher.feedback_service.ask_patching_warning.return_value = skip
+    thread.patch_warning_requested.connect(launcher._on_patch_warning_requested)
+    with qtbot.waitSignal(thread.result_ready, timeout=5000) as result:
+        thread.start()
+    assert thread.wait(5000)
+    launcher._on_patching_finished({}, result.args[0])
+
+    launcher.feedback_service.ask_patching_warning.assert_called_once()
+    event = launcher.feedback_service.ask_patching_warning.call_args.args[0]
+    assert event.warning_id == "xdelta_apply_failed"
+    assert not event.fatal and "checksum mismatch" in event.details
+    assert result.args == [skip]
+    assert (game / "target").read_bytes() == b"original"
+    for name in ("before", "after"):
+        assert (game / name).read_bytes() == (b"new" if skip else b"original")
+    assert launcher.cancel_pending_launch.called == (not skip)
+
+
 def test_executor_passes_a_nonexistent_output_path_to_patchers(tmp_path):
     mod_root, game_root, _ = _plan(tmp_path, [])
     (mod_root / "change.patch").write_text("patch", encoding="utf-8")

@@ -10,6 +10,7 @@ from typing import Any
 from services.mod_operation_executor import (
     ModOperationCancelledError,
     ModOperationExecutionError,
+    ModPatchBackendError,
 )
 from services.warning_service import (
     create_warning_event,
@@ -295,8 +296,9 @@ def create_g3mtool_patcher(
             raise ModOperationCancelledError("operation cancelled")
         if returncode:
             failure = stderr or stdout or str(returncode)
-            raise ModOperationExecutionError(
-                f"patch backend failed: {bounded_output_preview(failure)}", friendly_patch_error(failure, patch, target)
+            raise ModPatchBackendError(
+                f"patch backend failed: {bounded_output_preview(failure)}", friendly_patch_error(failure, patch, target),
+                warning_id="xdelta_apply_failed" if patch.suffix.casefold() in {".xdelta", ".vcdiff"} else "g3mpatch_apply_failed",
             )
         return True
 
@@ -340,8 +342,9 @@ def create_g3mtool_merger(
             raise ModOperationCancelledError("operation cancelled")
         if returncode:
             failure = stderr or stdout or str(returncode)
-            raise ModOperationExecutionError(
-                f"patch merge failed: {bounded_output_preview(failure)}", friendly_merge_error(failure, patches, target)
+            raise ModPatchBackendError(
+                f"patch merge failed: {bounded_output_preview(failure)}", friendly_merge_error(failure, patches, target),
+                warning_id="merge_failed",
             )
         return True
 

@@ -222,6 +222,10 @@ def test_operation_worker_explains_a_patch_that_does_not_fit_without_traceback(
     qapp.processEvents()
 
     assert results == [False]
+    assert worker.failure is not None and worker.failure.fatal
+    assert worker.failure.warning_id == "xdelta_apply_failed"
+    assert worker.failure.fallback_message == messages[0]
+    assert "chapter1.xdelta" in worker.failure.details
     assert "dynamic_equips" in messages[0] and "chapter1.xdelta" in messages[0]
     assert "Mod operation plan failed" in caplog.text
     assert "Traceback" not in caplog.text

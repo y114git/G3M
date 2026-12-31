@@ -34,6 +34,7 @@ class WarningEvent:
     details: str = ""
     report_path: str | None = None
     fallback_message: str = ""
+    fatal: bool = False
 
 
 WARNING_DEFINITIONS: dict[str, WarningDefinition] = {
@@ -137,6 +138,7 @@ def create_warning_event(
     details: str = "",
     report_path: str | None = None,
     fallback_message: str = "",
+    fatal: bool = False,
 ) -> WarningEvent:
     definition = get_warning_definition(warning_id)
     if definition.warning_id != warning_id:
@@ -152,6 +154,7 @@ def create_warning_event(
         details,
         report_path,
         fallback_message,
+        fatal,
     )
 
 

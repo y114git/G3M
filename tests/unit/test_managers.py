@@ -1235,6 +1235,7 @@ class TestLaunchManager:
     def test_execute_game_reports_missing_wine_command_precisely(
         self, app_state, feedback_service
     ):
+        feedback_service.ask_patching_warning = Mock()
         from services.launch_service import GameLauncher
         from services.localization_service import tr
 
@@ -1263,6 +1264,31 @@ class TestLaunchManager:
             )
 
         assert emitted[-1][0] == tr("errors.wine_not_found")
+        event = feedback_service.ask_patching_warning.call_args.args[0]
+        feedback_service.ask_patching_warning.assert_called_once()
+        assert event.fatal
+        assert event.fallback_message == emitted[-1][0]
+        assert "wine" in event.details
+
+
+    @pytest.mark.parametrize("starts", [False, True])
+    def test_launch_window_stays_visible_until_game_starts(self, app_state, feedback_service, starts):
+        from services.launch_service import GameLauncher
+
+        launcher = GameLauncher(app_state, feedback_service, Mock())
+        launcher.restore_window_callback = Mock()
+        hide_window = Mock()
+        launcher.game_launch_started.connect(hide_window)
+        launcher._determine_launch_config = Mock(return_value={"target": "game.exe"})
+
+        def execute(_config):
+            hide_window.assert_not_called()
+            launcher._game_started = starts
+
+        launcher._execute_game = Mock(side_effect=execute)
+        launcher._complete_launch_after_journal_checkpoint({}, False)
+
+        assert hide_window.call_count == int(starts)
 
     def test_execute_game_reports_missing_target_precisely(
         self, app_state, feedback_service

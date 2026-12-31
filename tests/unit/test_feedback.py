@@ -255,13 +255,14 @@ def test_wrapped_error_fits_small_screen_and_shows_where_to_read_the_rest(qapp, 
     assert text.endswith(tr("ui.details_in_log"))
 
 
-@pytest.mark.parametrize("action", ["continue", "cancel", "report"])
+@pytest.mark.parametrize("action", ["continue", "cancel", "report", "close"])
 def test_long_patching_warning_keeps_actions_on_screen(monkeypatch, qapp, qtbot, action):
     from PyQt6.QtCore import QRect, QTimer
     from PyQt6.QtGui import QScreen
     from PyQt6.QtWidgets import QMessageBox, QPlainTextEdit, QPushButton
 
     from services.localization_service import tr
+    from services.warning_service import create_warning_event
     from ui.common import feedback as module
     from ui.common.dialog_theme import DynamicDialog
 
@@ -287,7 +288,12 @@ def test_long_patching_warning_keeps_actions_on_screen(monkeypatch, qapp, qtbot,
             assert scroll.horizontalScrollBar().maximum() == 0
             for button in dialog.findChildren(QPushButton):
                 assert dialog.rect().contains(button.rect().translated(button.mapTo(dialog, button.rect().topLeft())))
-            key = {"continue": "dialogs.patching_warning.continue_button", "cancel": "dialogs.patching_warning.cancel_button", "report": "dialogs.conflicts.open_report"}[action]
+            if action == "close":
+                from PyQt6.QtWidgets import QCheckBox
+
+                assert dialog.findChild(QCheckBox) is not None
+                assert [button.text() for button in dialog.findChildren(QPushButton)] == [tr("common.close")]
+            key = {"close": "common.close", "continue": "dialogs.patching_warning.continue_button", "cancel": "dialogs.patching_warning.cancel_button", "report": "dialogs.conflicts.open_report"}[action]
             next(button for button in dialog.findChildren(QPushButton) if button.text() == tr(key)).click()
         except Exception as error:
             errors.append(error)
@@ -299,10 +305,11 @@ def test_long_patching_warning_keeps_actions_on_screen(monkeypatch, qapp, qtbot,
     manager = module.FeedbackManager()
     result, disabled = manager._exec_patching_warning_dialog(
         "Warning", "x" * 3000 + "\n".join(f"Report line {index}" for index in range(1000)),
-        QMessageBox.Icon.Warning, True, True,
+        QMessageBox.Icon.Warning, True, action != "close",
+        warning_event=create_warning_event("patching_warning", fallback_message="Failed", fatal=True) if action == "close" else None,
     )
     assert not errors, errors
-    assert result == action
+    assert result == ("cancel" if action == "close" else action)
     assert not disabled
 
 

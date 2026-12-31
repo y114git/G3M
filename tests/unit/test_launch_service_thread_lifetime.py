@@ -1,5 +1,7 @@
 from unittest.mock import Mock
 
+import pytest
+
 from services.background_operations import BackgroundOperationManager
 from services.launch_service import GameLauncher
 
@@ -45,3 +47,26 @@ def test_patching_thread_is_strongly_retained_until_native_finish(qapp, monkeypa
 
     assert operations.snapshot()["threads"] == 0
     assert thread.deleted is True
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_failed_patch_dialog_respects_preference_and_stops_launch(qapp, monkeypatch, enabled):
+    from services.warning_service import create_warning_event
+
+    config = {"warning_preferences": {"warning_overrides": {"xdelta_apply_failed": enabled}}}
+    feedback = Mock()
+    launcher = GameLauncher(Mock(local_config=config), feedback, Mock())
+    failure = create_warning_event("xdelta_apply_failed", details="checksum mismatch", fatal=True)
+    thread = Mock(failure=failure, _cancelled=False)
+    thread.isInterruptionRequested.return_value = False
+    vars(launcher)["_patching_thread"] = thread
+    monkeypatch.setattr("services.launch_service.retire_qthread", lambda _: None)
+    launcher._continue_after_patching = Mock()
+
+    launcher._on_patching_finished({}, False)
+
+    if enabled:
+        feedback.ask_patching_warning.assert_called_once_with(failure)
+    else:
+        feedback.ask_patching_warning.assert_not_called()
+    launcher._continue_after_patching.assert_not_called()

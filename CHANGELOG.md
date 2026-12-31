@@ -20,6 +20,8 @@
 
 ### Fixed
 
+- Patches that add creation code to rooms or instances could fail to apply.
+- When a patch fails, G3M shows the error and lets you skip the failed step if it can safely continue.
 - Fixed G3M closing by itself during or after a one-click install from GameBanana.
 - Fixed mod card buttons moving to the left after an install.
 - The icon and file name follow the pointer until you drop a mod, even when the export takes a while.

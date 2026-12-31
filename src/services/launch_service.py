@@ -36,7 +36,11 @@ from services.mod_operation_support import (
     collect_profile_operation_inputs,
     confirm_operation_plan,
 )
-from services.warning_service import create_warning_event, is_warning_enabled
+from services.warning_service import (
+    WarningEvent,
+    create_warning_event,
+    is_warning_enabled,
+)
 from ui.common.styling import get_launch_status_color
 from ui.utils.thread_lifetime import ManagedQThread, retire_qthread
 from utils.file_utils import ensure_writable
@@ -425,9 +429,14 @@ class GameLauncher(QObject):
             return
         self._continue_launch_with_selections(selections)
 
-    def _fail_pending_restore(self, message_key: str = "errors.pending_session_restore_failed") -> None:
+    def _fail_pending_restore(
+        self, message_key: str = "errors.pending_session_restore_failed", *, already_reported: bool = False
+    ) -> None:
         self.launch_transaction.fail("pending-restore")
-        self.status_changed.emit(tr(message_key), UI_COLORS["status_error"])
+        if already_reported:
+            self.status_changed.emit(tr(message_key), UI_COLORS["status_error"])
+        else:
+            self._report_launch_error(tr(message_key))
         self._handle_launch_failure("restore")
 
     def _ask_recovery_conflict(self, error: ModRecoveryConflictError) -> str:
@@ -446,21 +455,14 @@ class GameLauncher(QObject):
         if not current_path or not os.path.exists(current_path):
             if not self._find_and_validate_game_path(selections, is_initial=False):
                 if has_selected_mods:
-                    self.status_changed.emit(
-                        tr("status.game_path_required_for_mods"),
-                        UI_COLORS["status_error"],
-                    )
+                    self._report_launch_error(tr("status.game_path_required_for_mods"))
                 else:
-                    self.status_changed.emit(
-                        tr("status.no_game_path"), UI_COLORS["status_error"]
-                    )
+                    self._report_launch_error(tr("status.no_game_path"))
                 self._handle_launch_failure()
                 return
             current_path = self._get_current_game_path()
         if has_selected_mods and (not current_path or not os.path.exists(current_path)):
-            self.status_changed.emit(
-                tr("status.game_path_required_for_mods"), UI_COLORS["status_error"]
-            )
+            self._report_launch_error(tr("status.game_path_required_for_mods"))
             self._handle_launch_failure()
             return
         has_list_format = any(
@@ -517,6 +519,19 @@ class GameLauncher(QObject):
                 create_warning_event("newer_mod_config", details=join_limited(names, "\n"))
             )
         )
+
+    def _show_failure_dialog(self, event: WarningEvent) -> None:
+        if is_warning_enabled(event.warning_id, self.app_state.local_config):
+            try:
+                self.feedback_service.ask_patching_warning(event)
+            except Exception:
+                logger.exception("Could not show launch failure dialog")
+
+    def _report_launch_error(self, message: str, details: str = "") -> None:
+        self.status_changed.emit(message, UI_COLORS["status_error"])
+        self._show_failure_dialog(create_warning_event(
+            "patching_warning", fallback_message=message, details=details, fatal=True
+        ))
 
     def _handle_launch_failure(self, reason: str = "unknown"):
         self._notify_pre_launch_plugin_cancellation(reason)
@@ -596,7 +611,7 @@ class GameLauncher(QObject):
         launch_type = launch_config.get("type")
         command: list[str] | None = None
         if not target_path:
-            self.status_changed.emit(tr("errors.launch_target_not_defined"), "red")
+            self._report_launch_error(tr("errors.launch_target_not_defined"))
             self._cleanup_direct_launch_files(
                 lambda: self._handle_launch_failure("execute")
             )
@@ -626,7 +641,7 @@ class GameLauncher(QObject):
                 return
             if not working_directory or not os.path.isdir(working_directory):
                 msg = tr("errors.working_directory_not_found", path=working_directory)
-                self.status_changed.emit(msg, "red")
+                self._report_launch_error(msg)
                 self._cleanup_direct_launch_files(
                     lambda: self._handle_launch_failure("execute")
                 )
@@ -683,11 +698,11 @@ class GameLauncher(QObject):
                     ValueError,
                     subprocess.SubprocessError,
                 ) as launch_error:
-                    self.status_changed.emit(
+                    self._report_launch_error(
                         self._format_launch_error(
                             launch_error, command=command, target_path=target_path
                         ),
-                        UI_COLORS["status_error"],
+                        str(launch_error),
                     )
                     self._cleanup_direct_launch_files(
                         lambda: self._handle_launch_failure("execute")
@@ -707,9 +722,9 @@ class GameLauncher(QObject):
             self.launch_transaction.mark_running()
             self._game_started = True
         except Exception as e:
-            self.status_changed.emit(
+            self._report_launch_error(
                 self._format_launch_error(e, command=command, target_path=target_path),
-                "red",
+                str(e),
             )
             self._cleanup_direct_launch_files(
                 lambda: self._handle_launch_failure("execute")
@@ -1032,9 +1047,7 @@ class GameLauncher(QObject):
             return self._handle_direct_launch(direct_launch_id)
         launch_target = self._get_executable_path()
         if not launch_target:
-            self.status_changed.emit(
-                tr("errors.executable_not_found"), UI_COLORS["status_error"]
-            )
+            self._report_launch_error(tr("errors.executable_not_found"))
             return None
         return {
             "target": launch_target,
@@ -1044,9 +1057,7 @@ class GameLauncher(QObject):
 
     def _handle_direct_launch(self, chapter_id: str) -> dict[str, Any] | None:
         if chapter_id.endswith("_0"):
-            self.status_changed.emit(
-                tr("ui.direct_launch_menu_not_allowed"), UI_COLORS["status_warning"]
-            )
+            self._report_launch_error(tr("ui.direct_launch_menu_not_allowed"))
             return None
         chapter_folder = find_chapter_resource_dir(
             self._get_current_game_path(), chapter_id
@@ -1061,9 +1072,7 @@ class GameLauncher(QObject):
             and (os.path.abspath(custom_path) == os.path.abspath(source_exe))
         )
         if not chapter_folder or not source_exe:
-            self.status_changed.emit(
-                tr("errors.direct_launch_error"), UI_COLORS["status_error"]
-            )
+            self._report_launch_error(tr("errors.direct_launch_error"))
             return None
         try:
             if not ensure_writable(chapter_folder):
@@ -1109,10 +1118,8 @@ class GameLauncher(QObject):
                 "mus_folders": mus_folders_copied,
             }
             return {"target": target_exe, "cwd": chapter_folder, "type": "subprocess"}
-        except PermissionError:
-            self.status_changed.emit(
-                tr("errors.permission_denied"), UI_COLORS["status_error"]
-            )
+        except OSError as error:
+            self._report_launch_error(format_filesystem_error(error), str(error))
             return None
 
     def _get_executable_path(self):
@@ -1828,8 +1835,8 @@ class GameLauncher(QObject):
         if operation_plan is None:
             return False
         if operation_plan.has_errors:
-            message = describe_finding(operation_plan.findings[0])
-            self.status_changed.emit(message, UI_COLORS["status_error"])
+            errors = [describe_finding(finding) for finding in operation_plan.findings if finding.severity == "error"]
+            self._report_launch_error(errors[0], join_limited(errors[1:], "\n"))
             return False
         if not operation_plan.operations:
             self._continue_after_patching(selections, True, needs_multi_mod)
@@ -1838,6 +1845,7 @@ class GameLauncher(QObject):
         self._patching_thread = ModOperationThread(
             self.app_state, operation_plan, self._operation_session_root(), self
         )
+        self._patching_thread.patch_warning_requested.connect(self._on_patch_warning_requested)
         self._patching_thread.progress_update.connect(self._on_patching_progress)
         self._patching_thread.status_update.connect(self._on_patching_status)
         self._patching_thread.result_ready.connect(
@@ -1846,6 +1854,19 @@ class GameLauncher(QObject):
         self.app_state.current_task = self._patching_thread
         self._patching_thread.start()
         return True
+
+    def _on_patch_warning_requested(self, event: WarningEvent, answer) -> None:
+        skip = False
+        try:
+            thread = self._patching_thread
+            if thread is not None and self.sender() is thread and not thread._is_cancelled():
+                skip = not is_warning_enabled(
+                    event.warning_id, self.app_state.local_config
+                ) or self.feedback_service.ask_patching_warning(event)
+        except Exception:
+            logger.exception("Could not show patch warning")
+        finally:
+            answer.set_result(skip)
 
     def _on_patching_finished(
         self, selections: dict[str, Any], success: bool, needs_multi_mod: bool = False
@@ -1875,6 +1896,9 @@ class GameLauncher(QObject):
             else:
                 self._finish_background_launch_operation()
                 self._handle_launch_failure()
+                failure = getattr(patching_thread, "failure", None)
+                if isinstance(failure, WarningEvent):
+                    self._show_failure_dialog(failure)
             return
         logger.info("Ordered mod operations completed successfully")
         self._continue_after_patching(selections, True, needs_multi_mod)
@@ -1954,6 +1978,8 @@ class GameLauncher(QObject):
         action = getattr(self, "_active_plugin_launch_action", None)
         self._active_plugin_launch_action = None
         self._finish_background_launch_operation()
+        if not success and thread and not thread.isInterruptionRequested() and not thread._cancelled:
+            self._report_launch_error(tr("errors.plugin_hook_failed"), thread.failure_details)
         if success and action is not None:
             self.status_changed.emit(action.label, UI_COLORS["status_success"])
         parent = self.parent()
@@ -1974,6 +2000,7 @@ class GameLauncher(QObject):
                 self.cancel_pending_launch()
             else:
                 self._finish_background_launch_operation()
+                self._report_launch_error(tr("errors.plugin_hook_failed"), thread.failure_details if thread else "")
                 self._handle_launch_failure("plugin")
             return
         self._before_mod_apply_completed = True
@@ -2002,6 +2029,8 @@ class GameLauncher(QObject):
                 or getattr(thread, "_cancelled", False)
             )
         )
+        if not success and not was_cancelled:
+            self._report_launch_error(tr("errors.plugin_hook_failed"), thread.failure_details if thread else "")
         if self._operation_journal is not None:
             self._run_journal_operation(
                 "checkpoint",
@@ -2036,6 +2065,7 @@ class GameLauncher(QObject):
             return
         if not checkpointed:
             logger.error("Could not checkpoint plugin changes: %s", errors)
+            self._report_launch_error(tr("errors.mod_patching_failed"), join_limited(errors, "\n"))
             self._finish_background_launch_operation()
             self._cleanup_direct_launch_files(
                 lambda: self._handle_launch_failure("plugin-checkpoint")
@@ -2107,6 +2137,7 @@ class GameLauncher(QObject):
             return
         if not checkpointed:
             logger.error("Could not checkpoint operation journal before launch: %s", errors)
+            self._report_launch_error(tr("errors.mod_patching_failed"), join_limited(errors, "\n"))
             self._finish_background_launch_operation()
             self._cleanup_direct_launch_files(
                 lambda: self._handle_launch_failure("journal-checkpoint")
@@ -2118,12 +2149,6 @@ class GameLauncher(QObject):
         self, selections: dict[str, Any], needs_multi_mod: bool
     ) -> None:
         self._finish_background_launch_operation()
-        if (
-            self._selected_launch_mode.starts_game
-            and not needs_multi_mod
-            and self.restore_window_callback
-        ):
-            self.game_launch_started.emit()
         has_selected_mods = self._has_selected_mods(selections)
         if not self._selected_launch_mode.starts_game:
             if self._operation_journal is not None:
@@ -2178,16 +2203,13 @@ class GameLauncher(QObject):
         else:
             deployed = True
         if not deployed:
-            self.status_changed.emit(
-                tr("errors.pending_session_restore_failed"),
-                UI_COLORS["status_error"],
-            )
+            self._report_launch_error(tr("errors.pending_session_restore_failed"))
             self._cleanup_direct_launch_files()
             self._handle_launch_failure("recovery-state")
             return
-        if needs_multi_mod and self.restore_window_callback:
-            self.game_launch_started.emit()
         self._execute_game(launch_config)
+        if self._game_started and self.restore_window_callback:
+            self.game_launch_started.emit()
 
     def _complete_patch_only_operation(self) -> None:
         self._finish_background_launch_operation()
@@ -2386,10 +2408,7 @@ class GameLauncher(QObject):
             )
         elif errors:
             logger.error("[CLEANUP] %s", "; ".join(errors))
-            self.status_changed.emit(
-                tr("errors.files_restore_error", error=join_limited(errors, "; ")),
-                UI_COLORS["status_error"],
-            )
+            self._report_launch_error(tr("errors.files_restore_error", error=join_limited(errors, "; ")))
         else:
             self.status_changed.emit(
                 tr("status.files_restored"), UI_COLORS["status_success"]
@@ -2527,7 +2546,7 @@ class GameLauncher(QObject):
         launch, self._recovery_launch = self._recovery_launch, None
         self._pending_recovery_roots = []
         if launch:
-            self._fail_pending_restore()
+            self._fail_pending_restore(already_reported=True)
             return
         self.launch_transaction.fail("operation-recovery")
         self._safe_feedback_status(

@@ -56,16 +56,21 @@ def _is_mergeable_target(target: Path | ArchiveVirtualPath | None) -> bool:
 class ModOperationExecutionError(RuntimeError):
     """An operation cannot safely be applied. `user_message` is the localized text for dialogs and reports."""
 
-    def __init__(self, message: str = "", user_message: str | None = None) -> None:
+    def __init__(self, message: str = "", user_message: str | None = None, *, warning_id: str = "patching_warning") -> None:
         super().__init__(message)
         self.user_message = user_message
+        self.warning_id = warning_id
 
 
-class ModPatchMismatchError(ModOperationExecutionError):
+class ModPatchBackendError(ModOperationExecutionError):
+    """The patch backend failed while writing its temporary output."""
+
+
+class ModPatchMismatchError(ModPatchBackendError):
     """A patch was made for another file than the one it met: another game version or another mod's earlier patch."""
 
     def __init__(self, mod_id: str | None, patch: str) -> None:
-        super().__init__(f"{mod_id or 'a mod'}: patch {patch} does not match the file it was applied to")
+        super().__init__(f"{mod_id or 'a mod'}: patch {patch} does not match the file it was applied to", warning_id="xdelta_apply_failed")
         self.mod_id = mod_id
         self.patch = patch
 
@@ -443,6 +448,7 @@ class ModOperationExecutor:
         merger: MergeFunction | None = None,
     ) -> None:
         self.journal = ModOperationJournal(journal_root)
+        self.skip_failed_patch: Callable[[ModPatchBackendError], bool] | None = None
         self.patcher = patcher
         self.merger = merger
         self._hard_reset_roots: set[str] = set()
@@ -490,6 +496,13 @@ class ModOperationExecutor:
                     else:
                         self._execute_operation(operation)
                         handled.add(id(operation))
+                except ModPatchBackendError as error:
+                    if self.skip_failed_patch is None:
+                        raise
+                    if not self.skip_failed_patch(error):
+                        raise ModOperationCancelledError("patch skipped by cancellation") from error
+                    logger.warning("Skipping failed patch step: %s", error)
+                    handled.update(id(item) for item in merge_operations)
                 finally:
                     self._tool_progress = None
                 completed += weight

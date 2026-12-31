@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from concurrent.futures import Future
 from pathlib import Path
 
 from PyQt6.QtCore import pyqtSignal
@@ -13,9 +14,11 @@ from services.mod_operation_executor import (
     ModOperationExecutionError,
     ModOperationExecutor,
     ModOperationJournal,
+    ModPatchBackendError,
     ModPatchMismatchError,
 )
 from services.mod_operation_support import create_g3mtool_merger, create_g3mtool_patcher
+from services.warning_service import WarningEvent, create_warning_event
 from ui.utils.thread_lifetime import ManagedQThread
 from ui.utils.thread_lifetime import safe_emit as _safe_emit
 from utils.mod.archive import ArchiveVirtualPath
@@ -100,6 +103,7 @@ class ModOperationThread(ManagedQThread):
     progress_update = pyqtSignal(int, str)
     status_update = pyqtSignal(str, str)
     result_ready = pyqtSignal(bool)
+    patch_warning_requested = pyqtSignal(object, object)
 
     def __init__(
         self,
@@ -113,6 +117,7 @@ class ModOperationThread(ManagedQThread):
         self.plan = plan
         self.journal_root = Path(journal_root)
         self.journal: ModOperationJournal | None = None
+        self.failure: WarningEvent | None = None
         self._cancelled = False
         self._patcher = create_g3mtool_patcher(app_state, is_cancelled=self._is_cancelled)
         self._merger = create_g3mtool_merger(app_state, is_cancelled=self._is_cancelled)
@@ -185,6 +190,32 @@ class ModOperationThread(ManagedQThread):
             describe_step(self.plan.operations, operation, completed, total),
         )
 
+    def _ask_skip_patch(self, error: ModPatchBackendError) -> bool:
+        if self._is_cancelled():
+            return False
+        message = self._failure_message(error)
+        event = create_warning_event(
+            error.warning_id,
+            fallback_message=message + "\n\n" + tr("dialogs.patching_warning.skip_failed_step"),
+            details=str(error.__cause__ or error),
+        )
+        answer: Future[bool] = Future()
+        self.patch_warning_requested.emit(event, answer)
+        while not self._is_cancelled():
+            try:
+                return answer.result(timeout=0.1) and not self._is_cancelled()
+            except TimeoutError:
+                continue
+        return False
+
+    @staticmethod
+    def _failure_message(error: Exception) -> str:
+        if isinstance(error, ModPatchMismatchError):
+            return tr("errors.mod_patch_mismatch", mod=error.mod_id or "?", patch=error.patch)
+        if isinstance(error, ModOperationExecutionError) and error.user_message:
+            return error.user_message
+        return tr("errors.mod_patching_failed")
+
     def run(self) -> None:
         success = False
         try:
@@ -193,6 +224,8 @@ class ModOperationThread(ManagedQThread):
             executor = ModOperationExecutor(
                 self.journal_root, patcher=self._patcher, merger=self._merger
             )
+            if self.receivers(self.patch_warning_requested):
+                executor.skip_failed_patch = self._ask_skip_patch
             self.journal = executor.execute(
                 self.plan,
                 progress=self._on_progress,
@@ -201,31 +234,19 @@ class ModOperationThread(ManagedQThread):
             )
             success = not self._is_cancelled()
         except ModOperationCancelledError as error:
+            self._cancelled = True
             logger.info("Mod operation plan cancelled; applied files were restored (%s)", error)
-        except ModPatchMismatchError as error:
-            # An expected, user-fixable failure: the executor already restored the files, so no traceback.
-            logger.error("Mod operation plan failed: %s", error)
-            _safe_emit(
-                self.__class__.__name__,
-                self.status_update,
-                tr("errors.mod_patch_mismatch", mod=error.mod_id or "?", patch=error.patch),
-                "error",
-            )
-        except ModOperationExecutionError as error:
-            logger.error("Mod operation plan failed: %s", error)
-            _safe_emit(
-                self.__class__.__name__,
-                self.status_update,
-                error.user_message or tr("errors.mod_patching_failed"),
-                "error",
-            )
         except Exception as error:
-            logger.error("Mod operation plan failed: %s", error, exc_info=True)
-            _safe_emit(
-                self.__class__.__name__,
-                self.status_update,
-                tr("errors.mod_patching_failed"),
-                "error",
+            # An expected, user-fixable failure: the executor already restored the files, so no traceback.
+            expected = isinstance(error, ModOperationExecutionError)
+            logger.error("Mod operation plan failed: %s", error, exc_info=not expected)
+            message = self._failure_message(error)
+            self.failure = create_warning_event(
+                error.warning_id if isinstance(error, ModOperationExecutionError) else "patching_warning",
+                fallback_message=message,
+                details=str(error.__cause__ or error),
+                fatal=True,
             )
+            _safe_emit(self.__class__.__name__, self.status_update, message, "error")
         finally:
             _safe_emit(self.__class__.__name__, self.result_ready, success)

@@ -42,6 +42,7 @@ class PluginHookThread(ManagedQThread):
         self.progress_span = max(0, int(progress_span))
         self.target_plugin_id = target_plugin_id
         self.cancel_hook = cancel_hook
+        self.failure_details = ""
         self._cancelled = False
 
     def cancel(self) -> None:
@@ -69,6 +70,8 @@ class PluginHookThread(ManagedQThread):
         )
 
     def _emit_status(self, message: str, status_type: str = "info") -> None:
+        if status_type == "error":
+            self.failure_details = message
         _safe_emit(self.__class__.__name__, self.status_update, message, status_type)
 
     def _build_task_runtime(self) -> PluginTaskRuntime:
@@ -127,6 +130,7 @@ class PluginHookThread(ManagedQThread):
             self._run_cancel_hook(task_runtime, "cancelled")
             success = False
         except Exception as error:
+            self.failure_details = str(error)
             logger.error("PluginHookThread failed: %s", error, exc_info=True)
             _safe_emit(
                 self.__class__.__name__,
