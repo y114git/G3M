@@ -160,6 +160,42 @@ class TestModWidgets:
         host.deleteLater()
         _drain_events(qapp)
 
+    def test_search_card_keeps_actions_centered_after_install(self, qapp):
+        from unittest.mock import patch
+
+        from models.mod_models import BrowserModInfo
+        from ui.widgets.mod.search_mod_card_widget import SearchModCardWidget
+
+        mod = BrowserModInfo(
+            id="test_mod",
+            name="Example",
+            version="1",
+            authors=["Test"],
+            description="",
+            game_version="",
+            description_url="",
+            downloads=1,
+            game="deltarune",
+        )
+        with patch("ui.widgets.mod.search_mod_card_widget.load_mod_icon_universal"):
+            card = SearchModCardWidget(mod)
+            card.show()
+            try:
+                card.set_selected(True)
+                _drain_events(qapp)
+                for installed in (True, False):
+                    card.is_installed = installed
+                    card._update_action_button()
+                    card._refresh_card_geometry(force=True)
+                    _drain_events(qapp)
+                    center = card.actions_widget.mapTo(
+                        card, card.actions_widget.rect().center()
+                    )
+                    assert abs(center.x() - card.rect().center().x()) <= 2
+            finally:
+                card.close()
+                card.deleteLater()
+
     def test_search_mod_card_widget_expands_on_selection_and_hides_on_focus_loss(
         self, qapp
     ):

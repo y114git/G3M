@@ -253,7 +253,7 @@ class SearchModCardWidget(ModCardWidget):
         actions_layout.addWidget(self.details_button)
         actions_layout.addWidget(self.action_button)
         expanded_layout.addWidget(self.actions_widget, 0, Qt.AlignmentFlag.AlignHCenter)
-        self.main_layout.addWidget(self.expanded_widget)
+        self.main_layout.addWidget(self.expanded_widget, 0, Qt.AlignmentFlag.AlignHCenter)
         self.expanded_widget.setVisible(False)
         self.likes_label.setText(self._get_likes_text())
         self._update_description_text()
@@ -413,8 +413,6 @@ class SearchModCardWidget(ModCardWidget):
             return False
         if hasattr(self, "main_layout") and self.main_layout:
             self.main_layout.activate()
-        if hasattr(self, "expanded_widget") and self.expanded_widget:
-            self.expanded_widget.adjustSize()
         self.adjustSize()
         self.updateGeometry()
         parent = self.parentWidget()
