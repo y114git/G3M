@@ -329,14 +329,14 @@ def test_windows_feed_uses_matching_metadata(checker, monkeypatch, arch):
 
 
 @pytest.mark.parametrize("arch", ["x86_64", "arm64"])
-def test_portable_link_comes_before_the_setup_kept_for_old_versions(checker, monkeypatch, arch):
+def test_portable_link_comes_before_the_link_kept_for_old_versions(checker, monkeypatch, arch):
     monkeypatch.setattr(updates, "ARCH", arch)
     url = RELEASE.replace("Linux-x86_64", f"Windows-{arch}")
-    setup = url.replace("-9.9.9.zip", "-Setup-3.4.9.zip").replace("/9.9.9/", "/3.4.9/")
+    older = url.replace("9.9.9", "3.4.9")
     checker.app_state.global_settings = {
         "launcher_files": {
             "version": "9.9.9",
-            "urls": {f"windows-{arch}": setup, f"windows-{arch}-portable": url},
+            "urls": {f"windows-{arch}": older, f"windows-{arch}-portable": url},
         }
     }
     assert checker.get_update_info(system="Windows")["url"] == url
@@ -399,7 +399,7 @@ def fake_release(monkeypatch):
 
         def get(url, **options):
             data.calls.append(url)
-            path = "redirect" if url == RELEASE else "asset"
+            path = "redirect" if url.startswith("https://github.com/") else "asset"
             return session.get(
                 f"http://127.0.0.1:{server.server_port}/{path}", **options
             )
@@ -438,15 +438,16 @@ def test_incompatible_beta_leaves_stable_available(checker, monkeypatch):
     assert info and info["version"] == "9.9.9"
 
 
-def test_download_verifies_release_and_redirect(checker, tmp_path, fake_release):
+@pytest.mark.parametrize("url", [RELEASE, RELEASE.replace(".zip", "-pyqt6.7.1.zip")])
+def test_download_verifies_release_and_redirect(checker, tmp_path, fake_release, url):
     info = {
         "version": "9.9.9",
-        "url": RELEASE,
+        "url": url,
         "size": 3,
         "sha256": hashlib.sha256(b"zip").hexdigest(),
     }
     assert Path(checker._download_archive(info, str(tmp_path))).read_bytes() == b"zip"
-    assert fake_release.calls == [RELEASE, ASSET]
+    assert fake_release.calls == [url, ASSET]
 
 
 def test_download_without_size_or_hash(checker, tmp_path, fake_release):
@@ -455,8 +456,8 @@ def test_download_without_size_or_hash(checker, tmp_path, fake_release):
     assert Path(checker._download_archive(info, str(tmp_path))).read_bytes() == b"zip"
 
 
-def test_refuse_installer_before_download(checker, tmp_path, fake_release):
-    url = RELEASE.replace("Linux-x86_64", "Windows-x86_64-Setup")
+def test_refuse_unexpected_archive_name_before_download(checker, tmp_path, fake_release):
+    url = RELEASE.replace("Linux-x86_64", "Windows-x86_64-Other")
     with pytest.raises(AppError):
         checker._download_archive({"version": "9.9.9", "url": url}, str(tmp_path))
     assert not fake_release.calls
@@ -635,7 +636,7 @@ def test_windows_protected_folder_uses_temp_stage(checker, tmp_path, monkeypatch
 def test_windows_archive_requires_the_app(checker, tmp_path, monkeypatch):
     launch = Mock()
     monkeypatch.setattr(updates, "Popen", launch)
-    (tmp_path / "G3M_setup_9.9.9_x86_64.exe").touch()
+    (tmp_path / "other.exe").touch()
     with pytest.raises(AppError):
         checker._launch_windows_update(tmp_path / "old.exe", tmp_path, "9.9.9")
     launch.assert_not_called()

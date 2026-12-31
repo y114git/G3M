@@ -4,50 +4,51 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: "Publish release to GitHub? (If No, artifacts will be built but not published)"
-        required: false
-        type: boolean
-        default: true
-      version_and_tag:
-        description: "Release version and tag exactly as it should appear (e.g., 3.1.0) - Required if publishing release"
-        required: false
-        type: string
-      release_name:
-        description: "Release name (e.g., G3M 3.1.0) - Required if publishing release"
-        required: false
-        type: string
-      archive_name_linux_x64:
-        description: "Archive name for Linux x64 (e.g., G3M-Linux-x86_64-3.4.1)"
-        required: false
-        type: string
-      archive_name_linux_arm64:
-        description: "Archive name for Linux arm64 (e.g., G3M-Linux-arm64-3.4.1)"
-        required: false
-        type: string
-      archive_name_macos_x64:
-        description: "Archive name for macOS x64 (e.g., G3M-macOS-x64-3.1.0)"
-        required: false
-        type: string
-      archive_name_macos_arm64:
-        description: "Archive name for macOS arm64 (e.g., G3M-macOS-arm64-3.1.0)"
-        required: false
-        type: string
-      archive_name_windows_x64:
-        description: "Archive name for Windows x64 (e.g., G3M-Windows-x86_64-3.4.1)"
-        required: false
-        type: string
-      archive_name_windows_arm64:
-        description: "Archive name for Windows arm64 (e.g., G3M-Windows-arm64-3.4.1)"
-        required: false
-        type: string
-      legacy_pyqt:
-        description: "Build ONLY legacy PyQt 6.7.1 / Qt 6.7.3 artifacts (skips Windows arm64 and disables publishing to G3M releases)"
+        description: "Publish the selected packages to GitHub Releases"
         required: false
         type: boolean
         default: false
+      version_and_tag:
+        description: "Release version and tag exactly as it should appear (e.g., 3.4.9) - Required if publishing release"
+        required: false
+        type: string
+      release_name:
+        description: "Release name (e.g., G3M 3.4.9) - Required if publishing release"
+        required: false
+        type: string
+      archive_name_linux_x64:
+        description: "Archive name for Linux x64 (e.g., G3M-Linux-x86_64-3.4.9)"
+        required: false
+        type: string
+      archive_name_linux_arm64:
+        description: "Archive name for Linux arm64 (e.g., G3M-Linux-arm64-3.4.9)"
+        required: false
+        type: string
+      archive_name_macos_x64:
+        description: "Archive name for macOS x64 (e.g., G3M-macOS-x64-3.4.9)"
+        required: false
+        type: string
+      archive_name_macos_arm64:
+        description: "Archive name for macOS arm64 (e.g., G3M-macOS-arm64-3.4.9)"
+        required: false
+        type: string
+      archive_name_windows_x64:
+        description: "Archive name for Windows x64 (e.g., G3M-Windows-x86_64-3.4.9)"
+        required: false
+        type: string
+      archive_name_windows_arm64:
+        description: "Archive name for Windows arm64 (e.g., G3M-Windows-arm64-3.4.9)"
+        required: false
+        type: string
+      packages:
+        description: "Packages to build (legacy uses PyQt 6.7.1 and excludes Windows ARM64)"
+        required: true
+        type: choice
+        options: [both, main, legacy]
+        default: both
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   PYTHON_VERSION: "3.14"
@@ -55,8 +56,6 @@ env:
   RELEASE_VERSION: ${{ inputs.version_and_tag || 'dev' }}
   RELEASE_TAG_FINAL: ${{ inputs.version_and_tag }}
   RELEASE_NAME_FINAL: ${{ inputs.release_name }}
-  CLOUD_FUNCTIONS_BASE_URL: ${{ secrets.CLOUD_FUNCTIONS_BASE_URL }}
-  DRP_CLIENT_ID: ${{ secrets.DRP_CLIENT_ID }}
 
 jobs:
   prepare:
@@ -68,61 +67,53 @@ jobs:
       - id: matrix
         shell: pwsh
         run: |
-          $include = @(
+          $inputs = (Get-Content $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json).inputs
+          if ($inputs.packages -notin 'both', 'main', 'legacy') { throw 'Select a package group' }
+          if ($inputs.publish_release -eq 'true' -and
+              (!$inputs.version_and_tag -or [string]::IsNullOrWhiteSpace($inputs.release_name))) {
+            throw 'Publishing requires a version and a release name'
+          }
+          $platforms = @(
             @{ label = 'Linux x64'; runs_on = 'ubuntu-24.04'; architecture = 'x64'; artifact_name = 'G3M-Linux-x86_64'; g3mtool_runtime = 'linux-x64'; g3mtool_dir = 'src/assets/bin/g3mtool_linux'; startup_target = 'archive_content/G3M' },
             @{ label = 'Linux arm64'; runs_on = 'ubuntu-24.04-arm'; architecture = 'arm64'; artifact_name = 'G3M-Linux-arm64'; g3mtool_runtime = 'linux-arm64'; g3mtool_dir = 'src/assets/bin/g3mtool_linux'; startup_target = 'archive_content/G3M' },
             @{ label = 'macOS x64'; runs_on = 'macos-15-intel'; architecture = 'x64'; artifact_name = 'G3M-macOS-x86_64'; g3mtool_runtime = 'osx-x64'; g3mtool_dir = 'src/assets/bin/g3mtool_macos'; startup_target = 'G3M.app/Contents/MacOS/G3M' },
             @{ label = 'macOS arm64'; runs_on = 'macos-15'; architecture = 'arm64'; artifact_name = 'G3M-macOS-arm64'; g3mtool_runtime = 'osx-arm64'; g3mtool_dir = 'src/assets/bin/g3mtool_macos'; startup_target = 'G3M.app/Contents/MacOS/G3M' },
-            @{ label = 'Windows x64'; runs_on = 'windows-latest'; architecture = 'x64'; artifact_name = 'G3M-Windows-x86_64'; g3mtool_runtime = 'win-x64'; g3mtool_dir = 'src/assets/bin/g3mtool_windows'; startup_target = 'G3M.exe' }
+            @{ label = 'Windows x64'; runs_on = 'windows-latest'; architecture = 'x64'; artifact_name = 'G3M-Windows-x86_64'; g3mtool_runtime = 'win-x64'; g3mtool_dir = 'src/assets/bin/g3mtool_windows'; startup_target = 'G3M.exe' },
+            @{ label = 'Windows arm64'; runs_on = 'windows-11-arm'; architecture = 'arm64'; artifact_name = 'G3M-Windows-arm64'; g3mtool_runtime = 'win-arm64'; g3mtool_dir = 'src/assets/bin/g3mtool_windows'; startup_target = 'G3M.exe' }
           )
-          if ('${{ inputs.legacy_pyqt }}' -ne 'true') {
-            $include += @{ label = 'Windows arm64'; runs_on = 'windows-11-arm'; architecture = 'arm64'; artifact_name = 'G3M-Windows-arm64'; g3mtool_runtime = 'win-arm64'; g3mtool_dir = 'src/assets/bin/g3mtool_windows'; startup_target = 'G3M.exe' }
+          $include = @(
+            foreach ($platform in $platforms) {
+              $key = $platform.label.ToLowerInvariant().Replace(' ', '_')
+              $base = $inputs."archive_name_$key"
+              if (!$base) { $base = "$($platform.artifact_name)-$env:RELEASE_VERSION" }
+              if ($base -cnotmatch '\A[a-zA-Z0-9][a-zA-Z0-9._-]*\z') { throw 'Invalid archive name' }
+              if ($inputs.packages -ne 'legacy') {
+                $platform + @{ legacy = $false; archive = "$base.zip" }
+              }
+              if ($inputs.packages -ne 'main' -and $platform.g3mtool_runtime -ne 'win-arm64') {
+                $platform + @{ legacy = $true; archive = "$base-pyqt6.7.1.zip" }
+              }
+            }
+          )
+          $expected = @{ main = 6; legacy = 5; both = 11 }
+          if ($include.Count -ne $expected[$inputs.packages]) { throw 'Incomplete build matrix' }
+          if (($include.archive | Sort-Object -Unique).Count -ne $include.Count) {
+            throw 'Archive names must be unique'
           }
           $json = @{ include = $include } | ConvertTo-Json -Compress -Depth 4
           "value=$json" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
   build:
-    name: ${{ matrix.label }} · Build & Test
+    name: ${{ matrix.label }} · ${{ matrix.legacy && 'Legacy' || 'Main' }}
     needs: prepare
     runs-on: ${{ matrix.runs_on }}
+    env:
+      ARCHIVE_PATH: ${{ matrix.archive }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Set archive names
-        id: set_names
-        shell: pwsh
-        run: |
-          $suffix = if ('${{ inputs.legacy_pyqt }}' -eq 'true') { '-pyqt6.7.1' } else { '' }
-          switch ('${{ matrix.label }}') {
-            'Linux x64' {
-              $archiveName = "${{ github.event.inputs.archive_name_linux_x64 }}"
-              if (-not $archiveName) { $archiveName = "G3M-Linux-x86_64-${{ env.RELEASE_VERSION }}$suffix" }
-            }
-            'Linux arm64' {
-              $archiveName = "${{ github.event.inputs.archive_name_linux_arm64 }}"
-              if (-not $archiveName) { $archiveName = "G3M-Linux-arm64-${{ env.RELEASE_VERSION }}$suffix" }
-            }
-            'macOS x64' {
-              $archiveName = "${{ github.event.inputs.archive_name_macos_x64 }}"
-              if (-not $archiveName) { $archiveName = "G3M-macOS-x64-${{ env.RELEASE_VERSION }}$suffix" }
-            }
-            'macOS arm64' {
-              $archiveName = "${{ github.event.inputs.archive_name_macos_arm64 }}"
-              if (-not $archiveName) { $archiveName = "G3M-macOS-arm64-${{ env.RELEASE_VERSION }}$suffix" }
-            }
-            'Windows x64' {
-              $archiveName = "${{ github.event.inputs.archive_name_windows_x64 }}"
-              if (-not $archiveName) { $archiveName = "G3M-Windows-x86_64-${{ env.RELEASE_VERSION }}$suffix" }
-            }
-            'Windows arm64' {
-              $archiveName = "${{ github.event.inputs.archive_name_windows_arm64 }}"
-              if (-not $archiveName) { $archiveName = "G3M-Windows-arm64-${{ env.RELEASE_VERSION }}$suffix" }
-            }
-          }
-          "archive_path=$($archiveName).zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -143,7 +134,7 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       - name: Pin legacy PyQt 6.7.1 runtime
-        if: ${{ inputs.legacy_pyqt }}
+        if: ${{ matrix.legacy }}
         shell: bash
         run: |
           python - <<'PY'
@@ -157,7 +148,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip wheel
-          python -m pip install ".[build,test,dev]"
+          python -m pip install "${{ matrix.legacy && '.[build,test]' || '.[build,test,dev]' }}"
 
       - name: Build bundled G3MTool
         uses: actions/setup-dotnet@v6
@@ -197,7 +188,7 @@ jobs:
           Copy-Item "builds\assets\bin\UnRAR.exe" "src\assets\bin\unrar\UnRAR.exe"
 
       - name: Check code and run core tests
-        if: ${{ !inputs.legacy_pyqt }}
+        if: ${{ !matrix.legacy }}
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
@@ -206,6 +197,9 @@ jobs:
           pytest -q tests/ui/test_main_window.py tests/unit/window/test_window_startup_helpers.py tests/integration/test_mod_system.py tests/unit/test_g3mtool_output.py tests/unit/test_patch_progress.py tests/unit/test_path_utils.py tests/unit/test_process_utils.py tests/integration/test_game_launch_simulation.py tests/integration/test_game_exit_recovery.py
 
       - name: Generate .env file
+        env:
+          CLOUD_FUNCTIONS_BASE_URL: ${{ secrets.CLOUD_FUNCTIONS_BASE_URL }}
+          DRP_CLIENT_ID: ${{ secrets.DRP_CLIENT_ID }}
         shell: pwsh
         run: |
           $envContent = @(
@@ -240,26 +234,25 @@ jobs:
           mkdir -p archive_content
           mv dist/G3M archive_content/
           cp LICENSE THIRD_PARTY_NOTICES.md SECURITY.md archive_content/
-          zip -r "${{ steps.set_names.outputs.archive_path }}" archive_content
+          zip -r "$ARCHIVE_PATH" archive_content
 
       - name: Create archive (macOS)
         if: runner.os == 'macOS'
         run: |
           cp LICENSE THIRD_PARTY_NOTICES.md SECURITY.md dist/
-          ditto -c -k --sequesterRsrc --keepParent "dist/G3M.app" "${{ steps.set_names.outputs.archive_path }}"
-          (cd dist && zip -ur "../${{ steps.set_names.outputs.archive_path }}" LICENSE THIRD_PARTY_NOTICES.md SECURITY.md)
+          ditto -c -k --sequesterRsrc --keepParent "dist/G3M.app" "$ARCHIVE_PATH"
+          (cd dist && zip -ur "../$ARCHIVE_PATH" LICENSE THIRD_PARTY_NOTICES.md SECURITY.md)
 
       - name: Create archive (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, SECURITY.md -Destination dist -Force
-          Compress-Archive -Path dist\* -DestinationPath "${{ steps.set_names.outputs.archive_path }}" -Force
+          Compress-Archive -Path dist\* -DestinationPath $env:ARCHIVE_PATH -Force
 
       - name: Test startup (Unix)
         if: runner.os != 'Windows'
         env:
-          ARCHIVE_PATH: ${{ steps.set_names.outputs.archive_path }}
           STARTUP_TARGET: ${{ matrix.startup_target }}
         run: python tests/integration/test_startup.py
 
@@ -267,48 +260,43 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          ARCHIVE_PATH: ${{ steps.set_names.outputs.archive_path }}
           STARTUP_TARGET: ${{ matrix.startup_target }}
           STARTUP_LAUNCH_TARGET: dist/${{ matrix.startup_target }}
         run: python tests/integration/test_startup.py
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact_name }}
-          path: ${{ steps.set_names.outputs.archive_path }}
+          name: ${{ matrix.archive }}
+          path: ${{ matrix.archive }}
+          if-no-files-found: error
 
   release:
     name: Create GitHub Release and upload assets
     runs-on: ubuntu-latest
-    needs: [build]
-    if: ${{ inputs.publish_release != false && !inputs.legacy_pyqt }}
+    needs: [prepare, build]
+    if: inputs.publish_release
+    permissions:
+      contents: write
     steps:
-      - name: Validate release inputs
-        env:
-          REQUESTED_TAG: ${{ inputs.version_and_tag }}
-          REQUESTED_NAME: ${{ inputs.release_name }}
-        run: |
-          if [ -z "$REQUESTED_TAG" ]; then
-            echo "ERROR: version_and_tag is required when publishing release"
-            exit 1
-          fi
-          if [ -z "$REQUESTED_NAME" ]; then
-            echo "ERROR: release_name is required when publishing release"
-            exit 1
-          fi
       - name: Download all build artifacts
         uses: actions/download-artifact@v8
         with:
           path: ./release_assets
           merge-multiple: true
 
-      - name: List gathered assets
-        run: find ./release_assets -type f -name "*.zip" -print
-
+      - name: Verify every selected archive
+        env:
+          MATRIX: ${{ needs.prepare.outputs.matrix }}
+        run: |
+          set -eo pipefail
+          jq -r '.include[].archive' <<< "$MATRIX" | while read -r archive; do
+            unzip -tq "release_assets/$archive" || exit 1
+          done
 
       - name: Create or update GitHub Release and upload assets
         uses: softprops/action-gh-release@v3
         with:
+          target_commitish: ${{ github.sha }}
           tag_name: ${{ env.RELEASE_TAG_FINAL }}
           name: ${{ env.RELEASE_NAME_FINAL }}
           draft: false
@@ -319,4 +307,3 @@ jobs:
           overwrite_files: true
           files: |
             release_assets/*.zip
-

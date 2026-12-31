@@ -165,8 +165,8 @@ class UpdateChecker(QObject):
     ) -> dict | None:
         platform_key = self._get_platform_key(system) or ""
         urls = launcher_files.get("urls") or {}
-        # 3.4.8 and older can only run a Setup from the plain Windows links, so a feed
-        # can keep one there and give the single file under its own key.
+        # The plain Windows links can still point to 3.4.9 for older clients.
+        # Prefer the portable link for the current release.
         keys = (f"{platform_key}-portable", platform_key, platform_key.removesuffix("-x86_64"))
         key = next((key for key in keys if urls.get(key)), "")
         download_url = urls.get(key)
