@@ -1,6 +1,6 @@
 # Changelog
 
-## [3.4.9] - Unreleased
+## [3.4.9] - 2026-12-31
 
 ### Added
 
@@ -12,6 +12,8 @@
 
 - G3M is a single file on Windows and updates by replacing that file where it is, also on Linux and macOS. Windows asks for administrator permission only when G3M is in a protected folder.
 - G3M now offers the stable release to users of its beta.
+- Legacy builds check for updates that use the same version of PyQt.
+- **Help > Getting Started** shows the options for the selected game and explains what each launch mode does.
 - **Manual Install** shows which files still need a destination and tells you when the mod is saved.
 - **Full Install** asks before it replaces files in a folder that already has some.
 - Long messages stay readable and point to the log viewer, and a file that xdelta cannot open is named.
@@ -19,6 +21,8 @@
 ### Fixed
 
 - Fixed G3M closing by itself during or after a one-click install from GameBanana.
+- Fixed mod card buttons moving to the left after an install.
+- The icon and file name follow the pointer until you drop a mod, even when the export takes a while.
 - G3M checks the download before installing it. When the new version cannot start, the previous one is put back and started.
 - **Manual Install** no longer treats FRICKBEARS3 skin and guard data as readme files.
 - Modding tools run on the new G3MTool and G3MLib: a patch no longer carries every sprite and sound when the files next to a data file are missing, and copied scripts and objects of a mod work in the game.
