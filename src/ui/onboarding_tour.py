@@ -48,7 +48,7 @@ _STEPS = (
     _TourStep("game_setup", "settings_game_path_edit", "settings", 2),
     _TourStep("browser_settings", "settings_tabs", "settings", 3),
     _TourStep("library_settings", "settings_tabs", "settings", 4),
-    _TourStep("plugins", "settings_tabs", "settings", 5),
+    _TourStep("catalog", "settings_tabs", "settings", 5),
     _TourStep("browser", "modgame_combo", "browser"),
     _TourStep("browser_filters", "search_button", "browser"),
     _TourStep("downloads", "downloads_button", "browser"),
@@ -63,7 +63,7 @@ _STEPS = (
     _TourStep("modding_tools", "library_modding_tools_button", "library"),
     _TourStep("shortcut", "shortcut_button", "main"),
     _TourStep("community", "community_button", "main"),
-    _TourStep("game_extras", "main_tabs", "main"),
+    _TourStep("game_extras", "game_type_combo", "library"),
     _TourStep("launch", "action_button", "main"),
     _TourStep("finish"),
 )
@@ -106,7 +106,6 @@ class OnboardingTour(QWidget):
 
         self.counter = QLabel(self.card)
         self.counter.setObjectName("onboardingCounter")
-        layout.addWidget(self.counter)
 
         self.title = QLabel(self.card)
         font = QFont(self.font())
@@ -114,7 +113,10 @@ class OnboardingTour(QWidget):
         font.setBold(True)
         self.title.setFont(font)
         self.title.setWordWrap(True)
-        layout.addWidget(self.title)
+        heading = QHBoxLayout()
+        heading.addWidget(self.title, 1)
+        heading.addWidget(self.counter)
+        layout.addLayout(heading)
 
         self.body = QLabel(self.card)
         self.body.setWordWrap(True)
@@ -214,49 +216,81 @@ class OnboardingTour(QWidget):
         self.back_button.setEnabled(self._index > 0)
         QTimer.singleShot(0, self._reposition)
 
+    def _highlight(self, step: _TourStep) -> QRect:
+        if step.key == "game_extras":
+            options = QRect()
+            for name in ("chapter_mode_checkbox", "full_install_checkbox"):
+                if option := self._find_target(name):
+                    options |= QRect(
+                        option.mapTo(self, option.rect().topLeft()), option.size()
+                    )
+            if not options.isEmpty():
+                return options
+        target = self._find_target(step.target) if step.target else None
+        if target is None:
+            return QRect()
+        rect = target.rect()
+        if isinstance(target, QTabBar):
+            rect = target.tabRect(target.currentIndex()).intersected(rect)
+        return QRect(target.mapTo(self, rect.topLeft()), rect.size())
+
+    def _card_areas(self, bounds: QRect, gap: int) -> list[QRect]:
+        if self._target_rect.isEmpty():
+            return [bounds]
+        spot = self._target_rect.adjusted(-gap, -gap, gap, gap)
+        areas = [
+            QRect(0, spot.bottom() + 1, self.width(), self.height()),
+            QRect(0, 0, self.width(), spot.top()),
+            QRect(spot.right() + 1, 0, self.width(), self.height()),
+            QRect(0, 0, spot.left(), self.height()),
+        ]
+        return [area.intersected(bounds) for area in areas]
+
+    def _fit_card(self, bounds: QRect, gap: int) -> QRect:
+        preferred = max(460, self.body.fontMetrics().averageCharWidth() * 54)
+        self.text_area.setFixedHeight(0)
+        best = bounds
+        best_text = 0
+        # Try the full text above, below or beside the control before scrolling.
+        areas = self._card_areas(bounds, gap)
+        for limit in (preferred, bounds.width()):
+            for area in areas:
+                width = min(limit, area.width())
+                if width < 460 or area.height() <= 0:
+                    continue
+                chrome = self.card_layout.totalHeightForWidth(width)
+                text = self.body.heightForWidth(width - 40) + 4
+                available = area.height() - chrome
+                if available >= text:
+                    self.text_area.setVerticalScrollBarPolicy(
+                        Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+                    )
+                    self.card.setFixedSize(width, chrome + text)
+                    self.text_area.setFixedHeight(text)
+                    return area
+                if limit == bounds.width() and available > best_text:
+                    best, best_text = area, available
+        self.text_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.card.setFixedSize(best.size())
+        self.text_area.setFixedHeight(best_text)
+        return best
+
     def _reposition(self) -> None:
         if sip.isdeleted(self):
             return
-        step = _STEPS[self._index]
-        target = self._find_target(step.target) if step.target else None
-        if target is None:
-            self._target_rect = QRect()
-        else:
-            rect = target.rect()
-            if isinstance(target, QTabBar) and step.key != "game_extras":
-                rect = target.tabRect(target.currentIndex()).intersected(rect)
-            origin = self.mapFromGlobal(target.mapToGlobal(rect.topLeft()))
-            self._target_rect = QRect(origin, rect.size()).adjusted(-7, -7, 7, 7)
-
+        rect = self._highlight(_STEPS[self._index])
+        self._target_rect = rect.adjusted(-7, -7, 7, 7) if rect.isValid() else QRect()
         margin = 12
         bounds = self.rect().adjusted(margin, margin, -margin, -margin)
-        area = bounds
-        if not self._target_rect.isEmpty():
-            spot = self._target_rect.adjusted(-margin, -margin, margin, margin)
-            below = bounds.adjusted(0, spot.bottom() + 1 - bounds.top(), 0, 0)
-            above = bounds.adjusted(0, 0, 0, spot.top() - 1 - bounds.bottom())
-            area = max((below, above), key=QRect.height)
-            if area.height() < 360:
-                left = bounds.adjusted(0, 0, spot.left() - 1 - bounds.right(), 0)
-                right = bounds.adjusted(spot.right() + 1 - bounds.left(), 0, 0, 0)
-                side = max((left, right), key=QRect.width)
-                if side.width() >= 460:
-                    area = side
-        width = min(
-            area.width(), max(460, self.body.fontMetrics().averageCharWidth() * 54)
+        area = self._fit_card(bounds, margin)
+        center = rect.center() if rect.isValid() else bounds.center()
+        x = max(
+            area.left(),
+            min(
+                center.x() - self.card.width() // 2,
+                area.right() + 1 - self.card.width(),
+            ),
         )
-        self.card.setFixedWidth(width)
-        self.text_area.setFixedHeight(0)
-        chrome = self.card_layout.totalHeightForWidth(width)
-        text_height = self.body.heightForWidth(width - 40)
-        self.text_area.setFixedHeight(min(text_height, max(0, area.height() - chrome)))
-        self.card.setFixedHeight(chrome + self.text_area.height())
-        center = (
-            self._target_rect.center()
-            if not self._target_rect.isEmpty()
-            else bounds.center()
-        )
-        x = max(area.left(), min(center.x() - width // 2, area.right() + 1 - width))
         y = max(
             area.top(),
             min(

@@ -132,8 +132,11 @@ class TestAppWindow:
                         step.key
                     )
                     assert (
-                        tour.text_area.height() >= tour.body.fontMetrics().height()
+                        tour.body.heightForWidth(tour.body.width())
+                        <= tour.text_area.height()
                     ), step.key
+                    scroll = tour.text_area.verticalScrollBar()
+                    assert scroll is not None and scroll.maximum() == 0, step.key
                     if step.target:
                         assert tour.rect().intersects(tour._target_rect), step.key
                         assert not card.intersects(tour._target_rect), step.key

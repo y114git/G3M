@@ -119,6 +119,36 @@ def test_tour_highlights_game_versions_button(qapp):
     assert not tour._target_rect.isEmpty()
 
 
+def test_game_options_follow_the_selected_game(qapp):
+    from ui.onboarding_tour import _STEPS, OnboardingTour
+
+    host = _host()
+    library = vars(host)["library_tab"]
+    controls = []
+    for index, name in enumerate(
+        ("game_type_combo", "chapter_mode_checkbox", "full_install_checkbox")
+    ):
+        button = QPushButton(name, library)
+        button.setGeometry(50 + 200 * index, 20, 180, 32)
+        setattr(host, name, button)
+        controls.append(button)
+    game, chapter, full = controls
+    tour = OnboardingTour(host)
+    step = next(i for i, item in enumerate(_STEPS) if item.key == "game_extras")
+    for visible in ((chapter, full), (chapter,), (full,), ()):
+        chapter.setVisible(chapter in visible)
+        full.setVisible(full in visible)
+        tour._show_step(step)
+        qapp.processEvents()
+        assert vars(host)["main_tab_widget"].currentWidget() is library
+        for control in controls:
+            center = control.mapToGlobal(control.rect().center())
+            highlighted = tour._target_rect.contains(tour.mapFromGlobal(center))
+            assert highlighted == (control in (visible or (game,)))
+    tour._complete(False)
+    host.close()
+
+
 def test_tour_skip_marks_completion(qapp):
     from ui.onboarding_tour import OnboardingTour
 
