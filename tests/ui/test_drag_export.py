@@ -76,3 +76,22 @@ def test_the_preview_shows_the_icon_and_name_of_the_file_at_once(qapp):
 
     assert not pixmap.isNull()
     assert pixmap.deviceIndependentSize().width() <= 240
+
+
+def test_preview_disappears_before_export_and_stays_hidden(qapp, monkeypatch):
+    monkeypatch.setattr(drag_drop, "left_button_is_down", lambda: True)
+    preview = drag_drop.FileDragPreview(file_drag_pixmap("Example.zip"))
+    visible = []
+    data = LazyFileExportMimeData(
+        lambda _: visible.append(preview.isVisible()) or False, "Example.zip"
+    )
+    data.export_started.connect(preview.stop)
+    try:
+        assert preview.isVisible()
+        monkeypatch.setattr(drag_drop, "left_button_is_down", lambda: False)
+        data.urls()
+        assert visible == [False]
+        assert not preview.timer.isActive()
+    finally:
+        preview.close()
+        preview.deleteLater()

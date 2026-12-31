@@ -8,9 +8,19 @@ import tempfile
 from collections.abc import Callable
 from typing import override
 
-from PyQt6.QtCore import QFileInfo, QMimeData, QPoint, QRect, QSize, Qt, QTimer, QUrl
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPixmap
-from PyQt6.QtWidgets import QApplication, QFileIconProvider
+from PyQt6.QtCore import (
+    QFileInfo,
+    QMimeData,
+    QPoint,
+    QRect,
+    QSize,
+    Qt,
+    QTimer,
+    QUrl,
+    pyqtSignal,
+)
+from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetrics, QPainter, QPixmap
+from PyQt6.QtWidgets import QApplication, QFileIconProvider, QLabel
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +75,37 @@ def file_drag_pixmap(filename: str, font: QFont | None = None, max_text_width: i
     return pixmap
 
 
+class FileDragPreview(QLabel):
+    """Windows keeps a native drag image until the drop target finishes copying."""
+
+    def __init__(self, image: QPixmap) -> None:
+        super().__init__(
+            None,
+            Qt.WindowType.ToolTip
+            | Qt.WindowType.WindowTransparentForInput
+            | Qt.WindowType.WindowDoesNotAcceptFocus,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setPixmap(image)
+        self.setFixedSize(image.deviceIndependentSize().toSize())
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._follow)
+        self.timer.start(16)
+        self._follow()
+
+    def _follow(self) -> None:
+        if not left_button_is_down():
+            self.stop()
+            return
+        self.move(QCursor.pos() + QPoint(12, 12))
+        self.show()
+
+    def stop(self) -> None:
+        self.timer.stop()
+        self.hide()
+
+
 class LazyFileExportMimeData(QMimeData):
     """Create an exported file only once the mouse is released over a drop target.
 
@@ -73,6 +114,8 @@ class LazyFileExportMimeData(QMimeData):
     """
 
     INTERNAL_FORMAT = "application/x-g3m-lazy-file-export"
+
+    export_started = pyqtSignal()
 
     def __init__(
         self,
@@ -145,6 +188,7 @@ class LazyFileExportMimeData(QMimeData):
         if self._materialized:
             return self._temp_path if self.has_materialized_export() else None
         self._materialized = True
+        self.export_started.emit()
         try:
             if (path := self._reserve_path()) and self._exporter(path) and os.path.exists(path):
                 return path

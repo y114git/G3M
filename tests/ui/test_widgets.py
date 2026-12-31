@@ -1431,7 +1431,7 @@ class TestCommonWidgets:
         assert vars(host)["mod_import_export_controller"].export_mod_to_path.call_count == 0
         with patch.object(
             mime, "_ensure_export_ready", return_value="C:/Temp/Lazy Export Mod.zip"
-        ) as ensure_ready:
+        ) as ensure_ready, patch("presentation.drag_drop.left_button_is_down", return_value=False):
             urls = mime.urls()
             assert ensure_ready.call_count == 1
             assert [normalize_local_path(url.toLocalFile()) for url in urls] == [

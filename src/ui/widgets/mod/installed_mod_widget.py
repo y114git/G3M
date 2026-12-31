@@ -2,6 +2,7 @@
 
 import logging
 import os
+import sys
 import time
 from typing import cast
 
@@ -19,7 +20,11 @@ from PyQt6.QtWidgets import (
 )
 
 from config.config import UI_COLORS
-from presentation.drag_drop import LazyFileExportMimeData, file_drag_pixmap
+from presentation.drag_drop import (
+    FileDragPreview,
+    LazyFileExportMimeData,
+    file_drag_pixmap,
+)
 from services.localization_service import tr
 from ui.common.styling import (
     apply_stylesheet_if_changed,
@@ -471,12 +476,22 @@ class InstalledModWidget(BaseModWidget):
                 internal_format="application/x-g3m-installed-mod-export",
             )
             drag.setMimeData(mime)
-            preview = file_drag_pixmap(filename, self.font())
-            drag.setPixmap(preview)
-            drag.setHotSpot(QPoint(preview.deviceIndependentSize().toSize().width() // 2, 24))
+            image = file_drag_pixmap(filename, self.font())
+            preview = None
+            if sys.platform == "win32":
+                preview = FileDragPreview(image)
+                mime.export_started.connect(preview.stop)
+            else:
+                drag.setPixmap(image)
+                drag.setHotSpot(
+                    QPoint(image.deviceIndependentSize().toSize().width() // 2, 24)
+                )
             try:
                 drag.exec(Qt.DropAction.CopyAction)
             finally:
+                if preview is not None:
+                    preview.stop()
+                    preview.deleteLater()
                 self._drag_in_progress = False
                 mime.cleanup_later()
         except Exception as e:
