@@ -7,10 +7,11 @@ import contextlib
 import logging
 import threading
 
-from PyQt6.QtCore import QRunnable, QThreadPool
+from PyQt6.QtCore import QObject, QRunnable, Qt, QThreadPool, pyqtSlot
 from PyQt6.QtGui import QImage
 
 from config.config import NETWORK_SEMAPHORE_LIMIT
+from services.background_operations import background_operations
 from ui.utils.thread_lifetime import release_on_owner_thread
 from utils.cache_utils import add_to_cache, get_from_cache
 from utils.network_utils import get_session
@@ -42,6 +43,46 @@ def shutdown_image_loader_pool(timeout_ms: int) -> None:
     pool = get_image_loader_pool()
     pool.clear()
     pool.waitForDone(timeout_ms)
+
+
+class ImageRequest(QObject):
+    """Qt drops queued deliveries when the target widget destroys this receiver."""
+
+    def __init__(self, target, pool, url, on_loaded, on_error) -> None:
+        super().__init__(target)
+        self._loaded = on_loaded
+        self._error = on_error
+        signals = WorkerSignals()
+        signals.result.connect(self._result)
+        signals.error.connect(self._failed)
+        background_operations.start_runnable(pool, ImageLoaderRunnable(url, signals))
+
+    @staticmethod
+    def cancel_for(target: QObject) -> None:
+        for request in target.findChildren(ImageRequest, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            request._cancel()
+
+    def _cancel(self):
+        self._loaded = self._error = None
+        self.deleteLater()
+
+    @pyqtSlot(object)
+    def _result(self, image):
+        if callback := self._loaded:
+            self._cancel()
+            try:
+                callback(image)
+            except Exception:
+                logger.exception("Could not display the loaded image")
+
+    @pyqtSlot(str, str)
+    def _failed(self, url, message):
+        if callback := self._error:
+            self._cancel()
+            try:
+                callback(url, message)
+            except Exception:
+                logger.exception("Could not display the image fallback")
 
 
 class ImageLoaderRunnable(QRunnable):

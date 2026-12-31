@@ -15,7 +15,7 @@ from pathlib import PureWindowsPath
 from typing import cast
 from urllib.parse import quote
 
-from PyQt6.QtCore import QObject, QRectF, QRunnable, Qt, QUrl, pyqtSignal
+from PyQt6.QtCore import QObject, QRectF, QRunnable, Qt, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor, QGuiApplication, QImage, QPainter, QTextDocument
 from PyQt6.QtWidgets import QTextBrowser, QTextEdit, QWidget
 
@@ -703,6 +703,21 @@ def _cache_image(url: str, img: QImage):
         _IMAGE_CACHE.popitem(last=False)
 
 
+class _DocumentImages(QObject):
+    def __init__(self, browser, apply_image) -> None:
+        super().__init__(browser)
+        self.apply_image = apply_image
+
+    @pyqtSlot(str, bytes)
+    def loaded(self, url, data):
+        if self.apply_image is None:
+            return
+        image = QImage()
+        if image.loadFromData(data):
+            _cache_image(url, image)
+            self.apply_image(url, image)
+
+
 def load_remote_images(
     browser: QTextBrowser | QTextEdit, html: str, widget_width: int | None = None
 ):
@@ -714,6 +729,9 @@ def load_remote_images(
 
     Call this AFTER browser.setHtml(html).
     """
+    for previous in browser.findChildren(_DocumentImages, options=Qt.FindChildOption.FindDirectChildrenOnly):
+        previous.apply_image = None
+        previous.deleteLater()
     doc = browser.document()
     if doc is None:
         return
@@ -740,6 +758,8 @@ def load_remote_images(
     pool = get_image_loader_pool()
 
     def _apply_image_resource(url: str, image: QImage):
+        if browser.document() is not doc:
+            return
         request = requests_by_url.get(url, {})
         target_width = max(1, int(request.get("width") or max_width))
         display_image = QImage(image)
@@ -768,22 +788,7 @@ def load_remote_images(
         )
     _refresh_browser_document(browser, doc)
 
-    def _on_loaded(url: str, data: bytes):
-        try:
-            from PyQt6 import sip as _sip
-
-            if _sip.isdeleted(browser) or _sip.isdeleted(doc):
-                return
-        except (RuntimeError, AttributeError):
-            return
-
-        img = QImage()
-        if not img.loadFromData(data):
-            return
-
-        _cache_image(url, img)
-        _apply_image_resource(url, img)
-
+    receiver = None
     for url in requests_by_url:
         cached = _IMAGE_CACHE.get(url)
         if isinstance(cached, QImage) and not cached.isNull():
@@ -799,7 +804,9 @@ def load_remote_images(
             continue
         # each fetch owns its signals, which the UI thread deletes after the result: never the browser's child, which could die mid-emit
         signals = _ImageSignals()
-        signals.loaded.connect(_on_loaded)
+        if receiver is None:
+            receiver = _DocumentImages(browser, _apply_image_resource)
+        signals.loaded.connect(receiver.loaded)
         runnable = _ImageFetchRunnable(url, signals)
         background_operations.start_runnable(pool, runnable)
 

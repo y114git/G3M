@@ -28,7 +28,7 @@ def test_screenshot_viewer_resizes_with_localized_navigation(qapp) -> None:
 
     image = QImage(1600, 900, QImage.Format.Format_RGB32)
     image.fill(0x336699)
-    dialog._on_image_loaded(None, 0, image)
+    dialog._on_image_loaded(0, image)
     dialog.resize(500, 360)
     qapp.processEvents()
 

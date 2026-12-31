@@ -43,7 +43,6 @@ from PyQt6.QtWidgets import (
 from adapters.gamebanana_adapter import GameBananaAPI
 from config.config import UI_COLORS
 from models.mod_models import format_mod_authors
-from services.background_operations import background_operations
 from services.localization_service import tr
 from ui.common.dialog_theme import (
     DynamicDialog,
@@ -64,13 +63,12 @@ from ui.common.styling import (
     install_widget_update_handler,
     round_pixmap,
 )
-from ui.utils.image_loader import ImageLoaderRunnable, get_image_loader_pool
+from ui.utils.image_loader import ImageRequest, get_image_loader_pool
 from ui.utils.thread_lifetime import ManagedQThread, retire_qthread
 from ui.utils.ui_utils import UIAnimator
 from utils.date_format import format_stored_date
 from utils.mod.utils import get_mod_id
 from utils.native_integration import open_url_native
-from workers import WorkerSignals
 
 logger = logging.getLogger(__name__)
 
@@ -342,7 +340,6 @@ class ScreenshotViewerDialog(DynamicDialog):
         self._urls = urls
         self._index = index
         self._loader = get_image_loader_pool()
-        self._load_signals = []
         self._source_pixmap = QPixmap()
         self._label = LocalizedLabel()
         self._label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -398,18 +395,12 @@ class ScreenshotViewerDialog(DynamicDialog):
         if not self._urls:
             self._label.set_localized_text("ui.no_screenshots")
             return
-        signals = WorkerSignals()
-        self._load_signals.append(signals)
+        ImageRequest.cancel_for(self._label)
         index = self._index
-        signals.result.connect(
-            lambda image, i=index, s=signals: self._on_image_loaded(s, i, image)
-        )
-        signals.error.connect(
-            lambda _url, _message, i=index, s=signals: self._on_image_error(s, i)
-        )
-        background_operations.start_runnable(
-            self._loader,
-            ImageLoaderRunnable(self._urls[self._index], signals),
+        ImageRequest(
+            self._label, self._loader, self._urls[index],
+            lambda image: self._on_image_loaded(index, image),
+            lambda _url, _message: self._on_image_error(index),
         )
 
     def relocalize_ui(self) -> None:
@@ -426,17 +417,13 @@ class ScreenshotViewerDialog(DynamicDialog):
             self._label.set_localized_text("ui.no_screenshots")
         self._label.relocalize_ui()
 
-    def _on_image_loaded(self, signals, index, qimg):
-        with contextlib.suppress(ValueError):
-            self._load_signals.remove(signals)
+    def _on_image_loaded(self, index, qimg):
         if index != self._index:
             return
         self._source_pixmap = QPixmap.fromImage(qimg)
         self._render_image()
 
-    def _on_image_error(self, signals, index) -> None:
-        with contextlib.suppress(ValueError):
-            self._load_signals.remove(signals)
+    def _on_image_error(self, index) -> None:
         if index == self._index:
             self._label.clear()
             self._label.set_localized_text("errors.file_not_available")
@@ -508,7 +495,6 @@ class ModDetailsOverlay(QWidget):
         self._ss_urls = []
         self._ss_images = []
         self._ss_loading = []
-        self._ss_load_signals = []
         self._ss_index = 0
         self._description_html = ""
         self._description_message: tuple[str, dict[str, Any]] | None = None
@@ -1280,6 +1266,7 @@ class ModDetailsOverlay(QWidget):
             for u in urls
             if isinstance(u, str) and u.startswith(("http://", "https://"))
         ][: self.SCREENSHOT_LIMIT]
+        ImageRequest.cancel_for(self._img_label)
         self._ss_urls = urls
         self._ss_images = [None] * len(urls)
         self._ss_loading = [False] * len(urls)
@@ -1334,32 +1321,11 @@ class ModDetailsOverlay(QWidget):
         if not (0 <= idx < len(self._ss_urls)) or self._ss_loading[idx]:
             return
         self._ss_loading[idx] = True
-        signals = WorkerSignals()
-        self._ss_load_signals.append(signals)
-        signals.result.connect(
-            lambda qimg, i=idx, s=signals: self._ss_on_load_result(
-                s, i, on_loaded, qimg
-            )
+        ImageRequest(
+            self._img_label, self._thread_pool, self._ss_urls[idx],
+            lambda image: on_loaded(idx, image),
+            lambda _url, message: self._ss_on_error(idx, message),
         )
-        signals.error.connect(
-            lambda url, msg, i=idx, s=signals: self._ss_on_load_error(s, i, msg)
-        )
-        background_operations.start_runnable(
-            self._thread_pool,
-            ImageLoaderRunnable(self._ss_urls[idx], signals),
-        )
-
-    def _forget_screenshot_load_signal(self, signals):
-        with contextlib.suppress(ValueError):
-            self._ss_load_signals.remove(signals)
-
-    def _ss_on_load_result(self, signals, idx, on_loaded, qimg):
-        self._forget_screenshot_load_signal(signals)
-        on_loaded(idx, qimg)
-
-    def _ss_on_load_error(self, signals, idx, msg):
-        self._forget_screenshot_load_signal(signals)
-        self._ss_on_error(idx, msg)
 
     def _ss_fade_to(self, qimg):
         if not self._can_update_screenshot():
@@ -1711,14 +1677,7 @@ class ModDetailsOverlay(QWidget):
             self._stop_thread(thread)
 
     def _disconnect_screenshot_loads(self):
-        for signals in self._ss_load_signals:
-            with contextlib.suppress(RuntimeError, TypeError):
-                signals.blockSignals(True)
-            with contextlib.suppress(RuntimeError, TypeError):
-                signals.result.disconnect()
-            with contextlib.suppress(RuntimeError, TypeError):
-                signals.error.disconnect()
-        self._ss_load_signals.clear()
+        ImageRequest.cancel_for(self._img_label)
         self._ss_loading = [False] * len(self._ss_loading)
 
     def cleanup_thread(self):

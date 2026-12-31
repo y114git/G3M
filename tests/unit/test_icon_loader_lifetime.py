@@ -1,5 +1,6 @@
 """Regression tests for asynchronous icon-loader ownership."""
 
+from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -9,6 +10,7 @@ from PyQt6.QtGui import QColor, QImage, QPixmap
 from PyQt6.QtWidgets import QLabel
 
 from ui.common.styling import load_mod_icon_universal
+from ui.utils.image_loader import ImageRequest
 from ui.widgets.mod_details_overlay import ModDetailsOverlay
 
 
@@ -41,6 +43,30 @@ def test_icon_loader_signals_outlive_deleted_label(qapp):
 
     pool.runnable.signals.result.emit(QImage())
     qapp.processEvents()
+
+
+@pytest.mark.parametrize("action", ["delete", "replace", "keep"])
+@pytest.mark.parametrize("failed", [False, True])
+def test_queued_image_delivery_follows_target_lifetime(qapp, action, failed):
+    target = QLabel()
+    pool = _CapturingPool()
+    received = []
+    ImageRequest(target, pool, "example", received.append, lambda _, msg: received.append(msg))
+    assert pool.runnable is not None
+    signals = pool.runnable.signals
+    worker = Thread(target=lambda: signals.error.emit("example", "failed") if failed else signals.result.emit("loaded"))
+    worker.start()
+    worker.join()
+    assert not received
+    if action == "delete":
+        target.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    elif action == "replace":
+        ImageRequest.cancel_for(target)
+    qapp.processEvents()
+    assert received == (["failed" if failed else "loaded"] if action == "keep" else [])
+    if action != "delete":
+        target.deleteLater()
 
 
 @pytest.mark.parametrize("replacement", ["remote", "local", "empty", "resize"])

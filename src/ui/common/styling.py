@@ -1040,10 +1040,10 @@ def load_mod_icon_universal(
     prefer_screenshot=False,
     fit=False,
 ):
+    from ui.utils.image_loader import ImageRequest, get_image_loader_pool
     from utils.path_utils import resource_path
 
-    request = object()
-    icon_label._icon_loader_request = request
+    ImageRequest.cancel_for(icon_label)
 
     def _crop_and_scale_pixmap(pixmap, allow_empty=False):
         if fit:
@@ -1187,138 +1187,32 @@ def load_mod_icon_universal(
             and icon_source.startswith(("http://", "https://"))
         ):
             try:
-                from services.background_operations import background_operations
-                from ui.utils.image_loader import (
-                    ImageLoaderRunnable,
-                    get_image_loader_pool,
-                )
-                from workers import WorkerSignals
-
-                pool = get_image_loader_pool()
-                signals = WorkerSignals()
                 label_ref = weakref.ref(icon_label)
 
                 def _on_loaded_image(img):
-                    try:
-                        lbl = label_ref()
-                        if not lbl:
+                    label = label_ref()
+                    if label is None or sip.isdeleted(label):
+                        return
+                    if img is not None and not img.isNull():
+                        pm = QPixmap.fromImage(img)
+                        if not pm.isNull():
+                            pm = _crop_and_scale_pixmap(pm)
+                            if border_radius > 0 or border_width > 0:
+                                pm = round_pixmap(pm, border_radius, border_width, border_color)
+                            label.setPixmap(pm)
                             return
-                        try:
-                            if sip.isdeleted(lbl):
+                    for path in (local_fallback, icon_path):
+                        if path and os.path.exists(path):
+                            fallback = _cached_prepared_pixmap(path)
+                            if fallback is not None:
+                                label.setPixmap(fallback)
                                 return
-                        except (RuntimeError, AttributeError):
-                            return
-                        if getattr(lbl, "_icon_loader_request", None) is not request:
-                            return
-                        try:
-                            if not hasattr(lbl, "parent") or (
-                                hasattr(lbl, "parent")
-                                and lbl.parent() is None
-                                and (not hasattr(lbl, "window"))
-                            ):
-                                logger.debug(
-                                    "Widget has no parent or window, but continuing"
-                                )
-                        except (RuntimeError, AttributeError):
-                            return
-                        if img is not None and (
-                            not getattr(img, "isNull", lambda: True)()
-                        ):
-                            pm = QPixmap.fromImage(img)
-                            if not pm.isNull():
-                                scaled_pixmap = _crop_and_scale_pixmap(pm)
-                                lbl.setPixmap(
-                                    round_pixmap(
-                                        scaled_pixmap,
-                                        border_radius,
-                                        border_width,
-                                        border_color,
-                                    )
-                                    if (border_radius > 0 or border_width > 0)
-                                    else scaled_pixmap
-                                )
-                            else:
-                                _try_local_fallback()
-                        else:
-                            _try_local_fallback()
-                    except (RuntimeError, AttributeError) as e:
-                        logger.debug(
-                            f"load_mod_icon_universal: Widget deleted during image load: {e}"
-                        )
-                    except Exception as e:
-                        logger.debug(
-                            f"load_mod_icon_universal: Error setting pixmap: {e}"
-                        )
-
-                def _try_local_fallback():
-                    fallback_paths = []
-                    for candidate in (local_fallback, icon_path):
-                        if candidate and candidate not in fallback_paths:
-                            fallback_paths.append(candidate)
-                    for fallback_path in fallback_paths:
-                        if not os.path.exists(fallback_path):
-                            continue
-                        try:
-                            lbl = label_ref()
-                            if lbl and not sip.isdeleted(lbl) and getattr(lbl, "_icon_loader_request", None) is request:
-                                pm = QPixmap(fallback_path)
-                                if not pm.isNull():
-                                    fb_pm = _crop_and_scale_pixmap(pm)
-                                    lbl.setPixmap(
-                                        round_pixmap(
-                                            fb_pm,
-                                            border_radius,
-                                            border_width,
-                                            border_color,
-                                        )
-                                        if (border_radius > 0 or border_width > 0)
-                                        else fb_pm
-                                    )
-                                    return
-                        except (RuntimeError, AttributeError):
-                            return
 
                 def _on_error(url, err):
-                    logger.debug(
-                        f"load_mod_icon_universal: Failed to load image from URL {url}: {err}"
-                    )
-                    _try_local_fallback()
+                    logger.debug("Failed to load image from %s: %s", url, err)
+                    _on_loaded_image(None)
 
-                signals.result.connect(_on_loaded_image)
-                signals.error.connect(_on_error)
-                runnable = ImageLoaderRunnable(icon_source, signals)
-                icon_label._icon_loader_signals = signals
-                icon_label._icon_loader_runnable = runnable
-
-                def _cleanup_refs():
-                    try:
-                        signals.result.disconnect(_on_loaded_image)
-                        signals.error.disconnect(_on_error)
-                    except (TypeError, RuntimeError) as e:
-                        logger.debug(
-                            f"load_mod_icon_universal: Error disconnecting signals in cleanup: {e}"
-                        )
-                    try:
-                        if hasattr(icon_label, "_icon_loader_signals"):
-                            del icon_label._icon_loader_signals
-                        if hasattr(icon_label, "_icon_loader_runnable"):
-                            del icon_label._icon_loader_runnable
-                    except Exception as e:
-                        logger.debug(
-                            f"load_mod_icon_universal: Error cleaning up icon loader attributes: {e}"
-                        )
-
-                try:
-                    icon_label.destroyed.connect(_cleanup_refs)
-                except Exception as e:
-                    logger.debug(
-                        f"load_mod_icon_universal: Error connecting destroyed signal: {e}"
-                    )
-                if pool is not None:
-                    background_operations.start_runnable(
-                        pool,
-                        runnable,
-                    )
+                ImageRequest(icon_label, get_image_loader_pool(), icon_source, _on_loaded_image, _on_error)
             except Exception as e:
                 logger.debug(
                     f"load_mod_icon_universal: Error setting up async icon loader for {icon_source}: {e}"

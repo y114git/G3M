@@ -1,6 +1,7 @@
 import threading
 from unittest.mock import Mock
 
+import pytest
 from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QEvent
 
@@ -69,3 +70,31 @@ def test_signals_of_a_finished_rich_text_image_fetch_are_deleted_on_the_ui_threa
     assert not sip.ispyowned(signals)
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
     assert sip.isdeleted(signals)
+
+
+@pytest.mark.parametrize("replace", [True, False])
+def test_queued_images_only_reach_current_rich_text(qtbot, monkeypatch, tmp_path, replace):
+    from PyQt6.QtGui import QImage
+    from PyQt6.QtWidgets import QTextBrowser
+
+    from ui.common import rich_html
+
+    browser = QTextBrowser()
+    qtbot.addWidget(browser)
+    jobs = []
+    monkeypatch.setattr(rich_html.background_operations, "start_runnable", lambda _, job: jobs.append(job))
+    rich_html.load_remote_images(browser, '<img src="https://example.invalid/old.png">')
+    cache = Mock()
+    monkeypatch.setattr(rich_html, "_cache_image", cache)
+    image = QImage(8, 8, QImage.Format.Format_RGB32)
+    image.fill(0)
+    path = tmp_path / "old.png"
+    assert image.save(str(path))
+    signals = jobs[0].signals
+    worker = threading.Thread(target=signals.loaded.emit, args=("https://example.invalid/old.png", path.read_bytes()))
+    worker.start()
+    worker.join()
+    if replace:
+        rich_html.load_remote_images(browser, "New description")
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall)
+    assert cache.call_count == (0 if replace else 1)
