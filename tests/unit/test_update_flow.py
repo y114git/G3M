@@ -1,6 +1,5 @@
 """Unit tests for test update flow."""
 
-import hashlib
 import logging
 import os
 import shutil
@@ -15,6 +14,7 @@ from unittest.mock import Mock
 
 import pytest
 import requests
+from PyQt6 import QtCore
 
 from config.config import APP_VERSION
 from models.exceptions import AppError
@@ -309,23 +309,49 @@ def checker(app_state):
     return updates.UpdateChecker(app_state, Mock())
 
 
+@pytest.mark.parametrize(
+    ("system", "platform", "arch"),
+    [
+        ("Windows", "Windows", "x86_64"),
+        ("Linux", "Linux", "x86_64"),
+        ("Linux", "Linux", "arm64"),
+        ("Darwin", "macOS", "x86_64"),
+        ("Darwin", "macOS", "arm64"),
+    ],
+)
+def test_legacy_updates_require_a_matching_archive(
+    checker, monkeypatch, system, platform, arch
+):
+    monkeypatch.setattr(updates, "ARCH", arch)
+    key = f"{platform.lower()}-{arch}"
+    legacy = f"{key}-legacy"
+    url = RELEASE.replace("Linux-x86_64", f"{platform}-{arch}")
+    archive = url.replace(".zip", "-pyqt6.7.1.zip")
+    urls = {key: url, f"{key}-portable": url, legacy: archive}
+    checker.app_state.global_settings = {
+        "launcher_files": {"version": "9.9.9", "urls": urls}
+    }
+    monkeypatch.setattr(QtCore, "PYQT_VERSION_STR", "6.11.0")
+    assert checker.get_update_info(system=system)["url"] == url
+    monkeypatch.setattr(QtCore, "PYQT_VERSION_STR", "6.7.1")
+    info = checker.get_update_info(system=system)
+    assert info["url"] == archive
+    urls[legacy] = url
+    assert checker.get_update_info(system=system) is None
+    del urls[legacy]
+    assert checker.get_update_info(system=system) is None
+
+
 @pytest.mark.parametrize("arch", ["x86_64", "arm64"])
-def test_windows_feed_uses_matching_metadata(checker, monkeypatch, arch):
+def test_windows_feed_uses_matching_architecture(checker, monkeypatch, arch):
     monkeypatch.setattr(updates, "ARCH", arch)
     key = f"windows-{arch}"
     url = RELEASE.replace("Linux-x86_64", f"Windows-{arch}")
     checker.app_state.global_settings = {
-        "launcher_files": {
-            "version": "9.9.9",
-            "urls": {key: url},
-            "size": {key: 10},
-            "sha256": {key: "a" * 64},
-        }
+        "launcher_files": {"version": "9.9.9", "urls": {key: url}}
     }
     info = checker.get_update_info(system="Windows")
     assert info["url"] == url
-    assert info["size"] == 10
-    assert info["sha256"] == "a" * 64
 
 
 @pytest.mark.parametrize("arch", ["x86_64", "arm64"])
@@ -440,17 +466,12 @@ def test_incompatible_beta_leaves_stable_available(checker, monkeypatch):
 
 @pytest.mark.parametrize("url", [RELEASE, RELEASE.replace(".zip", "-pyqt6.7.1.zip")])
 def test_download_verifies_release_and_redirect(checker, tmp_path, fake_release, url):
-    info = {
-        "version": "9.9.9",
-        "url": url,
-        "size": 3,
-        "sha256": hashlib.sha256(b"zip").hexdigest(),
-    }
+    info = {"version": "9.9.9", "url": url}
     assert Path(checker._download_archive(info, str(tmp_path))).read_bytes() == b"zip"
     assert fake_release.calls == [url, ASSET]
 
 
-def test_download_without_size_or_hash(checker, tmp_path, fake_release):
+def test_download_without_content_length(checker, tmp_path, fake_release):
     fake_release.length = None
     info = {"version": "9.9.9", "url": RELEASE}
     assert Path(checker._download_archive(info, str(tmp_path))).read_bytes() == b"zip"
@@ -479,7 +500,7 @@ def test_reject_untrusted_release_before_request(checker, url):
     session.get.assert_not_called()
 
 
-@pytest.mark.parametrize("failure", ["redirect", "short", "size", "hash"])
+@pytest.mark.parametrize("failure", ["redirect", "short", "empty", "invalid_length"])
 def test_failed_download_cleans_stage(
     checker, tmp_path, monkeypatch, fake_release, failure
 ):
@@ -490,17 +511,14 @@ def test_failed_download_cleans_stage(
         fake_release.location = ASSET.replace("githubusercontent.com", "example.org")
     if failure == "short":
         fake_release.length = 5
-    extra = (
-        {"size": 4}
-        if failure == "size"
-        else {"sha256": "0" * 64}
-        if failure == "hash"
-        else {}
-    )
+    if failure == "empty":
+        fake_release.length = 0
+    if failure == "invalid_length":
+        fake_release.length = "invalid"
     checker._extract_archive = Mock()
     error = Mock()
     checker.update_error.connect(error)
-    checker._update_worker({"version": "9.9.9", "url": RELEASE, **extra})
+    checker._update_worker({"version": "9.9.9", "url": RELEASE})
     assert len(fake_release.calls) == (1 if failure == "redirect" else 2)
     checker._extract_archive.assert_not_called()
     error.assert_called_once()

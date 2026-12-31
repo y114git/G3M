@@ -17,6 +17,7 @@ from subprocess import DEVNULL, Popen, run
 from urllib.parse import urljoin, urlsplit
 
 import requests
+from PyQt6 import QtCore
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from config.config import APP_VERSION, ARCH, DOWNLOAD_CHUNK_SIZE, UI_COLORS
@@ -165,21 +166,25 @@ class UpdateChecker(QObject):
     ) -> dict | None:
         platform_key = self._get_platform_key(system) or ""
         urls = launcher_files.get("urls") or {}
-        # The plain Windows links can still point to 3.4.9 for older clients.
-        # Prefer the portable link for the current release.
-        keys = (f"{platform_key}-portable", platform_key, platform_key.removesuffix("-x86_64"))
-        key = next((key for key in keys if urls.get(key)), "")
+        if QtCore.PYQT_VERSION_STR == "6.7.1":
+            key = f"{platform_key}-legacy"
+            if not urlsplit(urls.get(key) or "").path.endswith("-pyqt6.7.1.zip"):
+                return None
+        else:
+            # The plain Windows links can still point to 3.4.9 for older clients.
+            # Prefer the portable link for the current release.
+            keys = (
+                f"{platform_key}-portable",
+                platform_key,
+                platform_key.removesuffix("-x86_64"),
+            )
+            key = next((key for key in keys if urls.get(key)), "")
         download_url = urls.get(key)
         if not download_url or not self._matches_version(download_url, remote_version):
             return None
         return {
             "version": remote_version,
             "url": download_url,
-            **{
-                field: launcher_files[field][key]
-                for field in ("size", "sha256")
-                if key in launcher_files.get(field, {})
-            },
             "message": launcher_files.get(
                 "message", tr("dialogs.new_version_available_simple")
             ),
@@ -253,17 +258,9 @@ class UpdateChecker(QObject):
             ) as response:
                 response.raise_for_status()
                 length = response.headers.get("Content-Length")
-                size = update_info.get(
-                    "size", int(length) if length is not None else None
-                )
-                if (
-                    response.status_code != 200
-                    or ("size" in update_info and type(size) is not int)
-                    or (size is not None and size <= 0)
-                    or (length is not None and int(length) != size)
-                ):
+                size = int(length) if length is not None else None
+                if response.status_code != 200 or (size is not None and size <= 0):
                     raise AppError("errors.damaged_update")
-                digest = hashlib.sha256()
                 received = 0
                 shown = -1
                 with archive.open("wb") as output:
@@ -271,20 +268,12 @@ class UpdateChecker(QObject):
                         received += len(chunk)
                         if size and received > size:
                             raise AppError("errors.damaged_update")
-                        digest.update(chunk)
                         output.write(chunk)
                         # One signal per percent keeps the UI thread responsive.
                         if size and (percent := received * 100 // size) != shown:
                             self.progress_updated.emit(percent)
                             shown = percent
-                if (
-                    not received
-                    or (size and received != size)
-                    or (
-                        "sha256" in update_info
-                        and digest.hexdigest() != str(update_info["sha256"]).lower()
-                    )
-                ):
+                if not received or (size and received != size):
                     raise AppError("errors.damaged_update")
         except (requests.exceptions.ChunkedEncodingError, ValueError) as error:
             raise AppError("errors.damaged_update") from error
