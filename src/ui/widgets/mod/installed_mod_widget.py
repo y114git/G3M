@@ -484,7 +484,7 @@ class InstalledModWidget(BaseModWidget):
             else:
                 drag.setPixmap(image)
                 drag.setHotSpot(
-                    QPoint(image.deviceIndependentSize().toSize().width() // 2, 24)
+                    QPoint(image.deviceIndependentSize().toSize().width() // 2, -12)
                 )
             try:
                 drag.exec(Qt.DropAction.CopyAction)

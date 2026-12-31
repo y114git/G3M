@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import pytest
+from PyQt6.QtCore import QPoint
 
 import presentation.drag_drop as drag_drop
 from presentation.drag_drop import LazyFileExportMimeData, file_drag_pixmap
@@ -76,10 +77,17 @@ def test_the_preview_shows_the_icon_and_name_of_the_file_at_once(qapp):
 
     assert not pixmap.isNull()
     assert pixmap.deviceIndependentSize().width() <= 240
+    image = pixmap.toImage()
+    ratio = pixmap.devicePixelRatio()
+    row = round((54 * ratio + image.height()) / 2)
+    assert image.pixelColor(round(2 * ratio), row).alpha() == 0
+    assert any(image.pixelColor(x, row).alpha() for x in range(image.width()))
 
 
 def test_preview_disappears_before_export_and_stays_hidden(qapp, monkeypatch):
     monkeypatch.setattr(drag_drop, "left_button_is_down", lambda: True)
+    cursor = QPoint(400, 300)
+    monkeypatch.setattr(drag_drop.QCursor, "pos", lambda: cursor)
     preview = drag_drop.FileDragPreview(file_drag_pixmap("Example.zip"))
     visible = []
     data = LazyFileExportMimeData(
@@ -88,6 +96,8 @@ def test_preview_disappears_before_export_and_stays_hidden(qapp, monkeypatch):
     data.export_started.connect(preview.stop)
     try:
         assert preview.isVisible()
+        assert preview.x() + preview.width() // 2 == cursor.x()
+        assert preview.y() == cursor.y() + 12
         monkeypatch.setattr(drag_drop, "left_button_is_down", lambda: False)
         data.urls()
         assert visible == [False]

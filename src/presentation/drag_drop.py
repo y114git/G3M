@@ -65,11 +65,11 @@ def file_drag_pixmap(filename: str, font: QFont | None = None, max_text_width: i
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.drawPixmap(QPoint((width - icon_side) // 2, 2), icon.scaled(round(icon_side * ratio), round(icon_side * ratio), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
     label = QRect(0, icon_side + 6, width, metrics.height() + 4)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(0, 0, 0, 150))
-    painter.drawRoundedRect(label, 4, 4)
-    painter.setPen(QColor("white"))
     painter.setFont(font or QApplication.font())
+    painter.setPen(QColor(0, 0, 0, 180))
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        painter.drawText(label.translated(dx, dy), Qt.AlignmentFlag.AlignCenter, text)
+    painter.setPen(QColor("white"))
     painter.drawText(label, Qt.AlignmentFlag.AlignCenter, text)
     painter.end()
     return pixmap
@@ -82,11 +82,13 @@ class FileDragPreview(QLabel):
         super().__init__(
             None,
             Qt.WindowType.ToolTip
+            | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowTransparentForInput
             | Qt.WindowType.WindowDoesNotAcceptFocus,
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setStyleSheet("background: transparent; border: none; padding: 0;")
         self.setPixmap(image)
         self.setFixedSize(image.deviceIndependentSize().toSize())
         self.timer = QTimer(self)
@@ -98,7 +100,7 @@ class FileDragPreview(QLabel):
         if not left_button_is_down():
             self.stop()
             return
-        self.move(QCursor.pos() + QPoint(12, 12))
+        self.move(QCursor.pos() + QPoint(-(self.width() // 2), 12))
         self.show()
 
     def stop(self) -> None:
