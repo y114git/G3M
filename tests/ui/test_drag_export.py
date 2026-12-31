@@ -88,6 +88,8 @@ def test_preview_disappears_before_export_and_stays_hidden(qapp, monkeypatch):
     monkeypatch.setattr(drag_drop, "left_button_is_down", lambda: True)
     cursor = QPoint(400, 300)
     monkeypatch.setattr(drag_drop.QCursor, "pos", lambda: cursor)
+    positions = []
+    monkeypatch.setattr(drag_drop.FileDragPreview, "move", lambda _, point: positions.append(point))
     preview = drag_drop.FileDragPreview(file_drag_pixmap("Example.zip"))
     visible = []
     data = LazyFileExportMimeData(
@@ -96,8 +98,7 @@ def test_preview_disappears_before_export_and_stays_hidden(qapp, monkeypatch):
     data.export_started.connect(preview.stop)
     try:
         assert preview.isVisible()
-        assert preview.x() + preview.width() // 2 == cursor.x()
-        assert preview.y() == cursor.y() + 12
+        assert positions[-1] == QPoint(cursor.x() - preview.width() // 2, cursor.y() + 12)
         monkeypatch.setattr(drag_drop, "left_button_is_down", lambda: False)
         data.urls()
         assert visible == [False]
