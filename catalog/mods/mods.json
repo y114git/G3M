@@ -528,6 +528,171 @@
       "game": "deltarune",
       "game_version": "v0.0.253",
       "added": "2026-11-04"
+    },
+    {
+      "id": "gb_mod_757893",
+      "name": "DELTAROGUE",
+      "game": "deltarune",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_762257",
+      "name": "Deltarune 3D - Chapter 1",
+      "game": "deltarune",
+      "game_version": "1.06",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_762275",
+      "name": "Kaizo Everything",
+      "game": "deltarune",
+      "game_version": "v0.0.253",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_761499",
+      "name": "Deltarune Enlightened Tradução PTBR (CH1-5)",
+      "game": "deltarune",
+      "game_version": "1.04",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_758755",
+      "name": "Cyan Soul (Don't move too much)",
+      "game": "deltarune",
+      "game_version": "1.0.6",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_753283",
+      "name": "Aura Flowery",
+      "game": "deltarune",
+      "game_version": "CH5 0.0.253",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_752536",
+      "name": "Peaachy's Hatsei",
+      "game": "deltarune",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_wip_105921",
+      "name": "Mantled Knight",
+      "game": "deltarune",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_750269",
+      "name": "Roaring Knight: No Quarter",
+      "game": "deltarune",
+      "game_version": "1.04",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_747388",
+      "name": "KING OF PAIN",
+      "game": "deltarune",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_740434",
+      "name": "Jevil Jazz",
+      "game": "deltarune",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_699556",
+      "name": "DELTARUNE Archipelago Randomizer",
+      "game": "deltarune",
+      "game_version": "v253",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_648107",
+      "name": "Organ Expansion 3.0",
+      "game": "deltarune",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_650496",
+      "name": "DELTARUNE Chaos Randomizer",
+      "game": "deltarune",
+      "game_version": "0.0.253",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_756184",
+      "name": "What if Muffet evacuated: The Mod",
+      "game": "undertale",
+      "game_version": "1.08",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_739417",
+      "name": "Animated Frisk Sprint",
+      "game": "undertale",
+      "game_version": "1.08",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_739135",
+      "name": "UNDERTALE Auto-Dodger",
+      "game": "undertale",
+      "game_version": "1.08",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_601488",
+      "name": "C!UNDERTALE - REDUX UPDATE (Now with G3M Support!)",
+      "game": "undertale",
+      "game_version": "1.08",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_736362",
+      "name": "Vlad & Clara on Cams",
+      "game": "frickbears3",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_720937",
+      "name": "Colored Minigames",
+      "game": "frickbears3",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_wip_99581",
+      "name": "The Toppin Monsters Mod",
+      "game": "frickbears3",
+      "game_version": "1.1.4",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_735563",
+      "name": "Borderless Fullscreen [2.2.4]",
+      "game": "frickbears3",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_662870",
+      "name": "Toy Chica Beaked",
+      "game": "frickbears3",
+      "game_version": "2.0.X+",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_707773",
+      "name": "Fixed Minesweeper!",
+      "game": "frickbears3",
+      "added": "2027-01-01"
+    },
+    {
+      "id": "gb_mod_747206",
+      "name": "FIVE HUNDRED ENDOPLUSH",
+      "game": "frickbears3",
+      "game_version": "2.2.1",
+      "added": "2027-01-01"
     }
   ]
 }
